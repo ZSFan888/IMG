@@ -158,7 +158,33 @@ const safeSettings = (c) => ({
   private: c.private,
   hasToken: !!c.token,
 });
+const runtimeConfig = (env) => ({
+  repo: typeof env?.HF_REPO === "string" ? env.HF_REPO.trim() : "",
+  revision:
+    typeof env?.HF_REVISION === "string" && env.HF_REVISION.trim()
+      ? env.HF_REVISION.trim()
+      : "main",
+  private: !["false", "0", "no"].includes(
+    String(env?.HF_PRIVATE ?? "true").toLowerCase(),
+  ),
+  token: typeof env?.HF_TOKEN === "string" ? env.HF_TOKEN : "",
+});
+function validRuntimeConfig(env) {
+  const c = runtimeConfig(env);
+  return !!(
+    c.token &&
+    /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(c.repo) &&
+    !c.repo.includes("..") &&
+    /^[a-zA-Z0-9_-][a-zA-Z0-9_./-]{0,127}$/.test(c.revision) &&
+    !c.revision.includes("..")
+  );
+}
 async function updateSettings(body, env) {
+  if (validRuntimeConfig(env))
+    fail(
+      409,
+      "Hugging Face 已由 Cloudflare Variables 配置，请在 Worker 设置中修改",
+    );
   if (
     typeof body.repo !== "string" ||
     !/^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(
@@ -311,8 +337,17 @@ export async function handleAdmin(request, env) {
         "Set-Cookie": cookie(request, "", 0),
       });
     }
-    if (path === "/api/admin/settings" && method === "GET")
-      return json(safeSettings(await loadConfig(env)));
+    if (path === "/api/admin/settings" && method === "GET") {
+      if (validRuntimeConfig(env))
+        return json({
+          ...safeSettings(runtimeConfig(env)),
+          source: "cloudflare",
+        });
+      return json({
+        ...safeSettings(await loadConfig(env)),
+        source: "database",
+      });
+    }
     if (path === "/api/admin/settings" && method === "PUT")
       return json(await updateSettings(await bodyJson(request), env));
     if (path === "/api/admin/files" && method === "GET") {
@@ -343,10 +378,12 @@ export async function handleAdmin(request, env) {
         ? " WHERE " + conditions.join(" AND ")
         : "";
       const listBindings = [...bindings, pageSize, (page - 1) * pageSize];
+      const recordsTable = validRuntimeConfig(env) ? "upload_records" : "files";
       const [rows, count] = await db.batch([
         db
           .prepare(
-            "SELECT id, name, size, type, path, created_at AS createdAt, upload_ip AS uploadIp FROM files" +
+            "SELECT id, name, size, type, path, created_at AS createdAt, upload_ip AS uploadIp FROM " +
+              recordsTable +
               where +
               " ORDER BY " +
               orderBy +
@@ -354,7 +391,7 @@ export async function handleAdmin(request, env) {
           )
           .bind(...listBindings),
         db
-          .prepare("SELECT COUNT(*) AS total FROM files" + where)
+          .prepare("SELECT COUNT(*) AS total FROM " + recordsTable + where)
           .bind(...bindings),
       ]);
       return json({
@@ -371,11 +408,13 @@ export async function handleAdmin(request, env) {
       });
     }
     if (path === "/api/admin/stats" && method === "GET") {
+      const recordsTable = validRuntimeConfig(env) ? "upload_records" : "files";
       const row = await db
         .prepare(
           "SELECT COUNT(*) AS totalFiles, COALESCE(SUM(size), 0) AS totalBytes, " +
             "SUM(CASE WHEN created_at >= date('now') THEN 1 ELSE 0 END) AS todayFiles, " +
-            "COALESCE(SUM(CASE WHEN created_at >= date('now') THEN size ELSE 0 END), 0) AS todayBytes FROM files",
+            "COALESCE(SUM(CASE WHEN created_at >= date('now') THEN size ELSE 0 END), 0) AS todayBytes FROM " +
+            recordsTable,
         )
         .first();
       return json({

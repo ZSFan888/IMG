@@ -245,6 +245,7 @@ export default function Admin() {
   }
   async function save(event) {
     event.preventDefault();
+    if (settings.source === "cloudflare") return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -505,66 +506,96 @@ export default function Admin() {
                 </span>
               </div>
               {settings ? (
-                <form
-                  className="admin-settings-form"
-                  onSubmit={save}
-                  aria-busy={saving}
-                >
-                  <Field
-                    id="admin-repo"
-                    label="Dataset 仓库"
-                    type="text"
-                    autoComplete="off"
-                    required
-                    placeholder="username/repository"
-                    value={settings.repo || ""}
-                    onChange={setSetting("repo")}
-                  />
-                  <Field
-                    id="admin-revision"
-                    label="分支 / Revision"
-                    type="text"
-                    autoComplete="off"
-                    required
-                    value={settings.revision || ""}
-                    onChange={setSetting("revision")}
-                  />
-                  <Field
-                    id="admin-hf-token"
-                    label="HF Token"
-                    type="password"
-                    autoComplete="new-password"
-                    value={secrets.token}
-                    onChange={setSecret("token")}
-                    placeholder={
-                      settings.hasToken
-                        ? "已配置，留空保持原密钥"
-                        : "输入新的 HF Token"
-                    }
-                    hint={
-                      (settings.hasToken ? "已配置。" : "尚未配置。") +
-                      "原密钥不会回显；留空保持不变。"
-                    }
-                  />
-                  <div className="admin-form-bottom">
-                    <label className="admin-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(settings.private)}
-                        onChange={setSetting("private")}
-                      />
-                      使用私有仓库
-                    </label>
-                    <button
-                      className="admin-button admin-primary"
-                      type="submit"
-                      disabled={saving || loading}
-                    >
-                      <Save size={16} aria-hidden="true" />
-                      {saving ? "保存中…" : "保存配置"}
-                    </button>
+                settings.source === "cloudflare" ? (
+                  <div className="admin-settings-form">
+                    <p className="admin-settings-source">
+                      Hugging Face 已连接，配置由 Cloudflare Worker 的 Variables
+                      and Secrets 管理。 如需更改仓库或 Token，请在 Cloudflare
+                      仪表盘修改 HF_REPO、HF_REVISION 和 HF_TOKEN。
+                    </p>
+                    <Field
+                      id="admin-repo"
+                      label="Dataset 仓库"
+                      type="text"
+                      value={settings.repo || ""}
+                      readOnly
+                    />
+                    <Field
+                      id="admin-revision"
+                      label="分支 / Revision"
+                      type="text"
+                      value={settings.revision || "main"}
+                      readOnly
+                    />
+                    <div className="admin-form-bottom">
+                      <span className="admin-checkbox">
+                        <ShieldCheck size={16} aria-hidden="true" />
+                        服务已连接
+                      </span>
+                    </div>
                   </div>
-                </form>
+                ) : (
+                  <form
+                    className="admin-settings-form"
+                    onSubmit={save}
+                    aria-busy={saving}
+                  >
+                    <Field
+                      id="admin-repo"
+                      label="Dataset 仓库"
+                      type="text"
+                      autoComplete="off"
+                      required
+                      placeholder="username/repository"
+                      value={settings.repo || ""}
+                      onChange={setSetting("repo")}
+                    />
+                    <Field
+                      id="admin-revision"
+                      label="分支 / Revision"
+                      type="text"
+                      autoComplete="off"
+                      required
+                      value={settings.revision || ""}
+                      onChange={setSetting("revision")}
+                    />
+                    <Field
+                      id="admin-hf-token"
+                      label="HF Token"
+                      type="password"
+                      autoComplete="new-password"
+                      value={secrets.token}
+                      onChange={setSecret("token")}
+                      placeholder={
+                        settings.hasToken
+                          ? "已配置，留空保持原密钥"
+                          : "输入新的 HF Token"
+                      }
+                      hint={
+                        (settings.hasToken ? "已配置。" : "尚未配置。") +
+                        "原密钥不会回显；留空保持不变。"
+                      }
+                    />
+                    <div className="admin-form-bottom">
+                      <label className="admin-checkbox">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(settings.private)}
+                          onChange={setSetting("private")}
+                        />
+                        使用私有仓库
+                      </label>
+                      <button
+                        className="admin-button admin-primary"
+                        type="submit"
+                        disabled={saving || loading}
+                      >
+                        <Save size={16} aria-hidden="true" />
+                        {saving ? "保存中…" : "保存配置"}
+                      </button>
+                    </div>
+                  </form>
+                )
               ) : (
                 <p className="admin-loading">
                   {loading ? "正在加载配置…" : "配置加载失败，请刷新重试。"}

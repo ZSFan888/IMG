@@ -11,6 +11,7 @@ import {
   totalFiles,
   getRecordedUpload,
   masterKeyValid,
+  recordPublicUpload,
 } from "../worker/db.js";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
@@ -130,6 +131,7 @@ test("settings version tokens and preserve blank secrets", async () => {
     revision: "main",
     private: true,
     hasToken: true,
+    source: "database",
   });
   const c1 = await loadConfig(e);
   assert.equal(c1.token, "hf-secret");
@@ -207,6 +209,56 @@ test("login and admin file/stats endpoints", async () => {
     ).response.status,
     200,
   );
+});
+
+test("Cloudflare Hugging Face variables drive admin settings and upload records", async () => {
+  const e = {
+    ...env(),
+    HF_REPO: "owner/cloudflare-dataset",
+    HF_TOKEN: "hf-runtime-secret",
+    HF_REVISION: "main",
+  };
+  const cookie = await signedIn(e);
+  await recordPublicUpload(e, {
+    id: "runtime-upload-1",
+    path: "2026/11/22/runtime-upload-1.png",
+    name: "photo.png",
+    size: 1234,
+    type: "image/png",
+    createdAt: new Date().toISOString(),
+    uploadIp: "203.0.113.8",
+  });
+
+  const settings = await call(e, "/api/admin/settings", { cookie });
+  assert.equal(settings.response.status, 200);
+  assert.deepEqual(settings.data, {
+    repo: "owner/cloudflare-dataset",
+    revision: "main",
+    private: true,
+    hasToken: true,
+    source: "cloudflare",
+  });
+  assert.doesNotMatch(JSON.stringify(settings.data), /hf-runtime-secret/);
+  assert.equal(
+    (
+      await call(e, "/api/admin/settings", {
+        method: "PUT",
+        cookie,
+        body: settingsBody,
+      })
+    ).response.status,
+    409,
+  );
+
+  const listing = await call(e, "/api/admin/files?page=1&pageSize=20", {
+    cookie,
+  });
+  assert.equal(listing.data.total, 1);
+  assert.equal(listing.data.files[0].name, "photo.png");
+  assert.equal(listing.data.files[0].uploadIp, "203.0.113.8");
+  const stats = await call(e, "/api/admin/stats", { cookie });
+  assert.equal(stats.data.totalFiles, 1);
+  assert.equal(stats.data.totalBytes, 1234);
 });
 
 const setupBody = {
