@@ -1,14 +1,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  ImagePlus,
+  FilePlus,
+  File,
   UploadCloud,
   Moon,
   Sun,
   X,
   RefreshCw,
   AlertCircle,
-  ArrowUpRight,
   ShieldCheck,
   Layers,
   Link,
@@ -22,17 +22,8 @@ import "./style.css";
 import { uploadDirect } from "./upload.js";
 const MAX = 50 * 1024 * 1024;
 const FORMATS = ["URL", "Markdown", "HTML", "BBCode"];
-const TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/gif",
-  "image/webp",
-  "image/avif",
-  "image/bmp",
-  "image/tiff",
-  "image/x-icon",
-  "image/vnd.microsoft.icon",
-];
+const isImage = (item) =>
+  /\.(jpe?g|png|gif|webp|avif|bmp|tiff?|ico)$/i.test(item.url || item.name);
 function loadHistory() {
   try {
     return JSON.parse(localStorage.getItem("img-history") || "[]")
@@ -54,16 +45,18 @@ function loadHistory() {
 function formatLink(item, format) {
   const url = new URL(item.url, location.origin).href;
   const name = item.name.replace(/[\[\]<>]/g, "");
-  if (format === "Markdown") return "![" + name + "](" + url + ")";
+  if (format === "Markdown")
+    return (isImage(item) ? "!" : "") + "[" + name + "](" + url + ")";
   if (format === "HTML")
     return (
-      '<img src="' +
+      (isImage(item) ? '<img src="' : '<a href="') +
       url +
-      '" alt="' +
+      (isImage(item) ? '" alt="' : '">') +
       name.replaceAll("&", "&amp;").replaceAll('"', "&quot;") +
-      '" />'
+      (isImage(item) ? '" />' : "</a>")
     );
-  if (format === "BBCode") return "[img]" + url + "[/img]";
+  if (format === "BBCode")
+    return isImage(item) ? "[img]" + url + "[/img]" : "[url]" + url + "[/url]";
   return url;
 }
 
@@ -336,15 +329,8 @@ function App() {
         setNotice(file.name + " 超过 50 MB，未加入上传。");
         continue;
       }
-      if (
-        !file.size ||
-        !(
-          TYPES.includes(file.type) ||
-          (!file.type &&
-            /\.(jpe?g|png|gif|webp|avif|bmp|tiff?|ico)$/i.test(file.name))
-        )
-      ) {
-        setNotice(file.name + " 不是受支持的图片格式。");
+      if (!file.size) {
+        setNotice(file.name + " 是空文件，未加入上传。");
         continue;
       }
       const local = URL.createObjectURL(file);
@@ -433,14 +419,6 @@ function App() {
           >
             {theme === "light" ? <Moon size={19} /> : <Sun size={19} />}
           </button>
-          <a
-            className="storage-link"
-            href="https://huggingface.co/docs/hub/datasets"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Hugging Face <ArrowUpRight size={14} />
-          </a>
         </nav>
       </header>
       <main id="main">
@@ -456,14 +434,14 @@ function App() {
             {configError
               ? "存储连接异常"
               : config?.configured
-                ? "Hugging Face 已配置"
-                : "Hugging Face 存储"}
+                ? "服务已连接"
+                : "服务未连接"}
           </span>
         </div>
         {(configError || (config && !config.configured)) && (
           <div className="config-warning">
             <AlertCircle size={17} />
-            <span>{configError || "图片存储尚未配置。"}</span>
+            <span>{configError || "文件存储尚未配置。"}</span>
             <button onClick={refresh} aria-label="重新检查存储配置">
               <RefreshCw size={16} />
             </button>
@@ -471,7 +449,7 @@ function App() {
         )}
         <section
           className={"upload-panel " + (drag ? "dragging" : "")}
-          aria-label="上传图片"
+          aria-label="上传文件"
           onDragOver={(e) => {
             e.preventDefault();
             setDrag(true);
@@ -486,26 +464,25 @@ function App() {
           }}
         >
           <div className="upload-corner" aria-hidden="true">
-            UPLOAD YOUR IMAGES <span>↗</span>
+            UPLOAD YOUR FILES <span>↗</span>
           </div>
           <div className="upload-symbol" aria-hidden="true">
             <UploadCloud size={36} strokeWidth={1.5} />
           </div>
           <p className="upload-guide">
-            {drag ? "松开即可上传" : "拖拽图片到这里，或点击下方按钮选择图片"}
+            {drag ? "松开即可上传" : "拖拽文件到这里，或点击下方按钮选择文件"}
           </p>
           <button
             className="primary"
             disabled={!config?.configured || !!configError}
             onClick={() => input.current.click()}
           >
-            <ImagePlus size={18} />
-            选择图片
+            <FilePlus size={18} />
+            选择文件
           </button>
           <input
             ref={input}
             type="file"
-            accept={TYPES.join(",")}
             multiple
             hidden
             onChange={(e) => {
@@ -523,7 +500,7 @@ function App() {
             <span>Ctrl / ⌘ + V 粘贴</span>
           </div>
           <div className="formats">
-            JPG · PNG · GIF · WEBP · AVIF · BMP · TIFF · ICO
+            图片 · 文档 · 视频 · 音频 · 压缩包等文件
           </div>
         </section>
         <dl className="site-stats">
@@ -542,12 +519,8 @@ function App() {
         </dl>
         <div className="benefits">
           <span>
-            <ShieldCheck size={16} />
-            Token 仅保存在服务端
-          </span>
-          <span>
             <Layers size={16} />
-            保留原图，不压缩画质
+            保留原文件，不压缩
           </span>
           <span>
             <Link size={16} />
@@ -571,19 +544,6 @@ function App() {
           </p>
         </div>
       </main>
-      <footer>
-        <span className="footer-brand">
-          IMG <span>简单上传，自在分享。</span>
-        </span>
-        <span>
-          Powered by{" "}
-          <a href="https://huggingface.co" target="_blank" rel="noreferrer">
-            Hugging Face ↗
-          </a>
-          <i aria-hidden="true" />
-          50 MB / FILE
-        </span>
-      </footer>
       <dialog
         ref={historyDialog}
         id="upload-history"
@@ -595,7 +555,7 @@ function App() {
             <h2 id="results-title">
               历史记录 <span>{items.length.toString().padStart(2, "0")}</span>
             </h2>
-            <p>记录仅保存在当前浏览器，清空记录不会删除云端图片。</p>
+            <p>记录仅保存在当前浏览器，清空记录不会删除云端文件。</p>
           </div>
           <div className="history-actions">
             <button
@@ -622,8 +582,8 @@ function App() {
         {!items.length ? (
           <div className="empty">
             <Image size={24} strokeWidth={1.5} aria-hidden="true" />
-            <p>还没有上传图片</p>
-            <span>从第一张图片开始，分享你的精彩。</span>
+            <p>还没有上传文件</p>
+            <span>上传文件后，可在这里查看和分享链接。</span>
           </div>
         ) : (
           <div className="file-list">
@@ -635,7 +595,11 @@ function App() {
               >
                 <summary className="file-summary">
                   <span className="thumbnail">
-                    <img src={item.local || item.url} alt="" />
+                    {isImage(item) ? (
+                      <img src={item.local || item.url} alt="" />
+                    ) : (
+                      <File size={22} aria-hidden="true" />
+                    )}
                   </span>
                   <span className="file-name" title={item.name}>
                     {item.name}
@@ -672,7 +636,7 @@ function App() {
                           ? item.error
                           : item.status === "uploading" && item.progress >= 99
                             ? "正在写入 Hugging Face…"
-                            : "原图存储"}
+                            : "原文件存储"}
                       </span>
                     </div>
                     {item.status === "uploading" ? (
@@ -695,16 +659,18 @@ function App() {
                       </button>
                     ) : null}
                   </div>
-                  <button
-                    className="icon-button"
-                    aria-label={"预览 " + item.name}
-                    onClick={() => {
-                      setPreview(item);
-                      viewer.current.showModal();
-                    }}
-                  >
-                    <Image size={17} />
-                  </button>
+                  {isImage(item) && (
+                    <button
+                      className="icon-button"
+                      aria-label={"预览 " + item.name}
+                      onClick={() => {
+                        setPreview(item);
+                        viewer.current.showModal();
+                      }}
+                    >
+                      <Image size={17} />
+                    </button>
+                  )}
                   <button
                     className="icon-button remove"
                     aria-label={

@@ -10,9 +10,9 @@
 
 - 浅色 / 深色主题，桌面和手机布局。 
 - 文件选择、拖拽、剪贴板图片粘贴、批量队列、上传进度、失败重试和取消请求。
-- 原图保存，单文件上限 **50 MiB = 52,428,800 字节**（界面简写 50 MB），前后端双重检查。
-- JPG、PNG、GIF、WebP、AVIF、BMP、TIFF、ICO；服务端按文件头识别，不信任扩展名或客户端 MIME。禁止 SVG / HTML。
-- 上传后直接展示 URL、Markdown、HTML、BBCode，点击对应链接即可复制；支持图片预览。
+- 保留原文件，支持图片、文档、视频、音频、压缩包等非空文件。单文件上限 **50 MiB = 52,428,800 字节**（界面简写 50 MB），前后端双重检查。
+- JPG、PNG、GIF、WebP、AVIF、BMP、TIFF、ICO 按文件头识别并支持预览；其他文件以 `application/octet-stream` 和附件下载方式提供，SVG / HTML 也只作为下载文件。伪装成图片的文件使用 `.bin` 后缀。
+- 顶部钟表按钮打开历史记录；记录默认折叠，展开后展示 URL、Markdown、HTML、BBCode，点击对应链接即可复制。普通文件生成下载链接，图片生成图片嵌入链接。
 - 首页显示当前 Dataset 分支的图片总数（包含旧图），以及本站看到的当前访客 IP。图片总数会短暂缓存，IP 随请求读取，不写入数据库。
 - 最近 100 条成功上传记录保存在当前浏览器。移除 / 清空记录不删除远端文件；不是全站图库管理系统。
 - Hugging Face Token 仅在服务端使用。默认新建私有 Dataset，通过本服务公开图片外链，无需向访问者暴露凭据。
@@ -93,14 +93,14 @@ npm start
 参考实现见 [huggingfaceAPI.js](https://github.com/MarSeventh/CloudFlare-ImgBed/blob/main/functions/utils/storage/huggingfaceAPI.js)：
 
 ```text
-浏览器 -> 本服务：校验请求、文件大小和图片签名
+浏览器 -> 本服务：校验请求、文件大小并识别图片签名（其他文件作为下载）
 本服务 -> Hugging Face Hub：preupload -> LFS batch -> LFS 对象上传 -> commit
 访问者 -> 本服务 /file/... -> Dataset resolve -> 流式返回原图
 ```
 
 Node 备用后端用官方 `@huggingface/hub` SDK 完成仓库与 LFS 提交；Cloudflare Worker 使用原生 Fetch 实现 preupload、LFS batch、completion 与 NDJSON commit。Worker 不依赖 Node 文件系统或 Express。图片按 UTC 日期与随机 UUID 命名，避免用户文件名造成路径穿越和重名覆盖。仅 Node 备用模式将文件暂存于操作系统临时目录并在成功或失败后清理；Cloudflare Worker 不在磁盘暂存图片。
 
-**两种运行模式**：Cloudflare Workers 采用浏览器直传 LFS，可在 basic 与 multipart 动作之间自适应，提交前由 Worker 验证对象总长及前 512 字节。对于 HF regular 模式，仅接受不超过 512 KiB 的原始图片并在 Worker 中检查 SHA-256 后提交。D1 用于管理 API 的账号、会话、加密配置及文件记录表；当前上传仍使用 Worker 的运行时配置，也不会自动写入 D1 文件记录。Node 备用模式接收至 50 MiB 的文件并由服务端上传 HF，需要可写临时目录；Worker 不使用本地文件系统。
+**两种运行模式**：Cloudflare Workers 采用浏览器直传 LFS，可在 basic 与 multipart 动作之间自适应，提交前由 Worker 验证对象总长及前 512 字节。对于 HF regular 模式，仅接受不超过 512 KiB 的原始文件并在 Worker 中检查 SHA-256 后提交。D1 用于管理 API 的账号、会话、加密配置及文件记录表；当前上传仍使用 Worker 的运行时配置，也不会自动写入 D1 文件记录。Node 备用模式接收至 50 MiB 的文件并由服务端上传 HF，需要可写临时目录；Worker 不使用本地文件系统。
 
 私有 Dataset 不等于私有外链：本服务的图片链接是可公开读取的随机链接，知道链接即可查看。不要上传机密内容。HF 的配额、可用性、服务条款和网络速度仍然适用；不要把个人 Dataset 当作有 SLA 的无限 CDN。
 

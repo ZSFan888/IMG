@@ -114,15 +114,6 @@ nav {
   color: var(--muted);
   margin-inline-end: 15px;
 }
-.storage-link {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  border-inline-start: 1px solid var(--line);
-  padding-inline-start: 20px;
-  min-height: 30px;
-}
 .icon-button {
   display: inline-grid;
   place-items: center;
@@ -137,7 +128,6 @@ main {
   width: min(820px, calc(100% - 48px));
   margin: 0 auto;
   padding: 44px 0 32px;
-  min-height: calc(100dvh - 147px);
 }
 .eyebrow {
   display: flex;
@@ -399,33 +389,6 @@ i {
 .policy p {
   margin: 0;
 }
-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  border-top: 1px solid var(--line);
-  padding: 22px max(5%, 24px);
-  color: var(--muted);
-  font-size: 10px;
-}
-footer > span {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-.footer-brand {
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--text);
-}
-.footer-brand span {
-  font-size: 10px;
-  font-weight: 400;
-  color: var(--muted);
-}
 .clear-history {
   flex-shrink: 0;
   font-size: 12px;
@@ -525,7 +488,9 @@ footer > span {
   border-top: 1px solid var(--line);
 }
 .thumbnail {
-  display: block;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
   flex-shrink: 0;
   border: 0;
   border-radius: 8px;
@@ -806,7 +771,6 @@ dialog::backdrop {
   .upload-panel,
   .upload-symbol,
   .upload-meta,
-  .storage-link,
   .header-note,
   .storage-badge,
   .intro p,
@@ -820,9 +784,6 @@ dialog::backdrop {
   .empty p,
   .result-bottom,
   .policy,
-  footer,
-  .footer-brand,
-  .footer-brand span,
   .site-stats,
   .site-stats dd,
   .primary,
@@ -851,8 +812,7 @@ dialog::backdrop {
   }
 }
 @media (max-width: 680px) {
-  .header-note,
-  .storage-link {
+  .header-note {
     display: none;
   }
   header {
@@ -896,10 +856,6 @@ dialog::backdrop {
   .benefits {
     justify-content: center;
     font-size: 10px;
-  }
-  footer {
-    flex-direction: column;
-    padding: 20px 16px;
   }
   .section-heading,
   .file-list {

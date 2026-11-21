@@ -10,11 +10,11 @@ import {
 } from "./db.js";
 import { handleAdmin } from "./admin.js";
 import { createImageCounter } from "../shared/storage-stats.js";
+import { IMAGE_MIMES, downloadType } from "../shared/file-types.js";
 const MAX = 50 * 1024 * 1024;
 const NORMAL_MAX = 512 * 1024;
 const encoder = new TextEncoder();
-const PATH =
-  /^[0-9]{4}\/[0-9]{2}\/[0-9]{2}\/[0-9a-f-]{36}\.(png|jpg|gif|webp|avif|bmp|tif|ico)$/;
+const PATH = /^[0-9]{4}\/[0-9]{2}\/[0-9]{2}\/[0-9a-f-]{36}\.[a-z0-9]{1,16}$/;
 class HttpError extends Error {
   constructor(status, message) {
     super(message);
@@ -108,7 +108,7 @@ async function bodyJson(request) {
     fail(400, "无效的 JSON 请求");
   }
 }
-function imageType(bytes) {
+function fileType(bytes, name) {
   const starts = (...v) => v.every((x, i) => bytes[i] === x),
     text = (a, b) => String.fromCharCode(...bytes.slice(a, b));
   if (starts(137, 80, 78, 71, 13, 10, 26, 10) && bytes.length >= 24)
@@ -126,7 +126,7 @@ function imageType(bytes) {
     return { ext: "tif", type: "image/tiff" };
   if (starts(0, 0, 1, 0) && bytes.length >= 6)
     return { ext: "ico", type: "image/x-icon" };
-  fail(415, "只允许 JPG、PNG、GIF、WebP、AVIF、BMP、TIFF、ICO 图片");
+  return downloadType(name);
 }
 async function signingKey(c) {
   return crypto.subtle.importKey(
@@ -339,7 +339,7 @@ async function commit(p, c, fetcher, imageCounter, content) {
       {
         method: "POST",
         headers: { "Content-Type": "application/x-ndjson" },
-        body: [{ key: "header", value: { summary: "Upload image" } }, file]
+        body: [{ key: "header", value: { summary: "Upload file" } }, file]
           .map((x) => JSON.stringify(x))
           .join("\n"),
       },
@@ -385,7 +385,6 @@ async function verifyObject(p, c, fetcher) {
     await reader.cancel();
   }
   if (b64(output) !== p.sample) fail(415, "LFS 文件签名与上传样本不一致");
-  imageType(output);
 }
 async function proxy(request, c, fetcher) {
   const url = new URL(request.url),
@@ -419,20 +418,12 @@ async function proxy(request, c, fetcher) {
         response.status === 404 ? 404 : 502,
       );
     }
-    const types = {
-      png: "image/png",
-      jpg: "image/jpeg",
-      gif: "image/gif",
-      webp: "image/webp",
-      avif: "image/avif",
-      bmp: "image/bmp",
-      tif: "image/tiff",
-      ico: "image/x-icon",
-    };
+    const type = IMAGE_MIMES.get(path.split(".").pop());
     return new Response(response.body, {
       status: 200,
       headers: {
-        "Content-Type": types[path.split(".").pop()],
+        "Content-Type": type || "application/octet-stream",
+        ...(!type ? { "Content-Disposition": "attachment" } : {}),
         "Cache-Control": c.private
           ? "private, no-store"
           : "public, max-age=3600",
@@ -517,11 +508,11 @@ export function createWorker(fetcher = fetch) {
           try {
             sample = unb64(body.sample);
           } catch {
-            fail(400, "图片样本无效");
+            fail(400, "文件样本无效");
           }
           if (sample.length !== Math.min(512, body.size))
-            fail(400, "图片样本长度不符");
-          const detected = imageType(sample);
+            fail(400, "文件样本长度不符");
+          const detected = fileType(sample, body.name);
           const id = crypto.randomUUID(),
             now = new Date();
           const p = {
@@ -583,7 +574,6 @@ export function createWorker(fetcher = fetch) {
           const content = await bytesLimited(request, p.size);
           if (content.length !== p.size || (await sha(content)) !== p.sha256)
             fail(400, "文件大小或哈希不匹配");
-          imageType(content);
           return await commit(p, c, fetcher, imageCounter, content);
         }
         const body = await bodyJson(request),

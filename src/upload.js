@@ -103,7 +103,7 @@ function put(href, headers, body, { signal, onProgress }) {
 
 export async function uploadDirect(file, { signal, onProgress } = {}) {
   aborted(signal);
-  if (file.size > MAX_SIZE) throw new Error("图片超过 50 MB，无法上传。");
+  if (file.size > MAX_SIZE) throw new Error("文件超过 50 MB，无法上传。");
   onProgress?.(5);
   const buffer = await cancellable(file.arrayBuffer(), signal);
   aborted(signal);

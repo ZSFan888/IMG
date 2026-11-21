@@ -156,18 +156,30 @@ test("uploads verified raster bytes and returns relative proxy URL", async (t) =
   assert.deepEqual(await readdir(f.tempDir), []);
 });
 
-test("rejects non-images, SVG and signature/type spoofing and cleans temp files", async (t) => {
+test("uploads documents and active content as downloads; fake images use .bin", async (t) => {
   const f = await fixture();
   t.after(f.close);
   for (const [filename, bytes] of [
     ["photo.svg", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')],
     ["fake.png", Buffer.from("plain text")],
+    ["notes.txt", Buffer.from("hello world")],
+    ["page.html", Buffer.from("<script>alert(1)</script>")],
   ]) {
     const response = await postImage(f, filename, bytes);
-    assert.equal(response.status, 415);
-    assert.equal(typeof response.body.error, "string");
+    assert.equal(response.status, 201);
+    assert.equal(response.body.type, "application/octet-stream");
+    if (filename === "fake.png") assert.match(response.body.path, /\.bin$/);
+    const downloaded = await call(f, response.body.url);
+    assert.equal(downloaded.status, 200);
+    assert.equal(
+      downloaded.headers.get("content-type"),
+      "application/octet-stream",
+    );
+    assert.equal(downloaded.headers.get("content-disposition"), "attachment");
+    assert.equal(downloaded.headers.get("x-content-type-options"), "nosniff");
+    assert.deepEqual(downloaded.body, bytes);
   }
-  assert.equal(f.stored.size, 0);
+  assert.equal(f.stored.size, 4);
   assert.deepEqual(await readdir(f.tempDir), []);
 });
 
@@ -283,14 +295,15 @@ test("accepts exactly 50 MiB and rejects 50 MiB plus one byte", async (t) => {
   assert.deepEqual(await readdir(f.tempDir), []);
 });
 
-test("preserves Chinese UTF-8 names and rejects truncated files", async (t) => {
+test("preserves Chinese UTF-8 names and treats truncated images as downloads", async (t) => {
   const f = await fixture();
   t.after(f.close);
   const accepted = await postImage(f, "我的图片.png");
   assert.equal(accepted.status, 201);
   assert.equal(accepted.body.name, "我的图片.png");
   const rejected = await postImage(f, "broken.png", PNG.subarray(0, 12));
-  assert.equal(rejected.status, 415);
+  assert.equal(rejected.status, 201);
+  assert.match(rejected.body.path, /\.bin$/);
 });
 
 test("accepts same-origin uploads behind a proxy and rejects cross-site requests", async (t) => {

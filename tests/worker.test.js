@@ -175,6 +175,61 @@ test("Worker issues signed LFS tickets then validates actual object before commi
   });
   assert.equal(tampered.status, 401);
 });
+test("Worker accepts ordinary files in LFS and regular modes and serves them as downloads", async () => {
+  const bytes = new TextEncoder().encode("<script>alert('download')</script>");
+  for (const mode of ["lfs", "regular"]) {
+    const f = fixture({ mode, actualBytes: bytes, actualSize: bytes.length });
+    const prepared = await f.call("/api/upload/prepare", {
+      ...(await info(bytes)),
+      name: "page.html",
+    });
+    assert.equal(prepared.status, 200);
+    const response =
+      mode === "lfs"
+        ? await f.call("/api/upload/commit", { ticket: prepared.data.ticket })
+        : await (async () => {
+            const r = await f.worker.fetch(
+              new Request("https://img.example/api/upload/normal", {
+                method: "POST",
+                headers: { "X-Upload-Ticket": prepared.data.ticket },
+                body: bytes,
+              }),
+              env,
+            );
+            return { status: r.status, data: await r.json() };
+          })();
+    assert.equal(response.status, 201);
+    assert.equal(response.data.type, "application/octet-stream");
+    assert.match(response.data.url, /\.html$/);
+    const proxy = createWorker(async () => new Response(bytes));
+    const downloaded = await proxy.fetch(
+      new Request("https://img.example" + response.data.url),
+      env,
+    );
+    assert.equal(downloaded.status, 200);
+    assert.equal(
+      downloaded.headers.get("Content-Type"),
+      "application/octet-stream",
+    );
+    assert.equal(downloaded.headers.get("Content-Disposition"), "attachment");
+    assert.match(downloaded.headers.get("Content-Security-Policy"), /sandbox/);
+    assert.deepEqual(new Uint8Array(await downloaded.arrayBuffer()), bytes);
+  }
+  const f = fixture();
+  const prepared = await f.call("/api/upload/prepare", {
+    ...(await info(bytes)),
+    name: "fake.png",
+  });
+  const result = await f.call("/api/upload/commit", {
+    ticket: prepared.data.ticket,
+  });
+  // Its actual object differs from the signed sample, so the commit still fails.
+  assert.equal(result.status, 413);
+  const payload = JSON.parse(
+    Buffer.from(prepared.data.ticket.split(".")[0], "base64").toString(),
+  );
+  assert.match(payload.path, /\.bin$/);
+});
 test("Worker rejects a redirected Hugging Face request without forwarding the token", async () => {
   const calls = [];
   const worker = createWorker(async (url, init) => {

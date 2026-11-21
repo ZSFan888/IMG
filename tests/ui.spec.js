@@ -37,7 +37,7 @@ async function openApp(page, initScript) {
     }),
   );
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "选择图片" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "选择文件" })).toBeEnabled();
 }
 
 async function mockUpload(page, handler) {
@@ -57,6 +57,51 @@ function successPayload(name = "sunrise.png") {
 }
 
 test.describe("IMG image hosting UI", () => {
+  test("uploads a document and exposes download link formats from history", async ({
+    page,
+  }) => {
+    await openApp(page);
+    await expect(page.locator("footer")).toHaveCount(0);
+    await expect(page.locator("header a[href*='huggingface']")).toHaveCount(0);
+    await expect(page.locator(".storage-badge")).toHaveText("服务已连接");
+    await expect(page.locator("input[type=file]")).not.toHaveAttribute(
+      "accept",
+    );
+    await mockUpload(page, (route) =>
+      route.fulfill({
+        status: 201,
+        json: {
+          ...successPayload("notes.txt"),
+          type: "application/octet-stream",
+          url: "/file/2025/01/02/upload-001.txt",
+        },
+      }),
+    );
+    await page
+      .locator("input[type=file]")
+      .setInputFiles({
+        name: "notes.txt",
+        mimeType: "text/plain",
+        buffer: Buffer.from("hello"),
+      });
+    const row = page.locator(".file-row").first();
+    await expect(row.locator(".link-field")).toHaveCount(4);
+    await page.getByRole("button", { name: "历史记录", exact: true }).click();
+    await row.locator("summary").click();
+    await expect(row.locator(".thumbnail img")).toHaveCount(0);
+    await expect(
+      row.getByRole("button", { name: "预览 notes.txt" }),
+    ).toHaveCount(0);
+    await expect(row.locator(".link-value").nth(1)).toHaveText(
+      "[notes.txt](http://127.0.0.1:4173/file/2025/01/02/upload-001.txt)",
+    );
+    await expect(row.locator(".link-value").nth(2)).toHaveText(
+      '<a href="http://127.0.0.1:4173/file/2025/01/02/upload-001.txt">notes.txt</a>',
+    );
+    await expect(row.locator(".link-value").nth(3)).toHaveText(
+      "[url]http://127.0.0.1:4173/file/2025/01/02/upload-001.txt[/url]",
+    );
+  });
   test("Cloudflare direct-lfs uploads anonymously", async ({ page }) => {
     await openApp(page);
     await page.route("**/api/config", (route) =>
@@ -65,7 +110,7 @@ test.describe("IMG image hosting UI", () => {
       }),
     );
     await page.reload();
-    await expect(page.getByRole("button", { name: "选择图片" })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "选择文件" })).toBeEnabled();
     await expect(page.locator(".site-stats")).toContainText("28 张");
     await expect(page.locator(".site-stats")).toContainText("2001:db8::2");
     let prepared = false,

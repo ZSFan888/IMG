@@ -9,31 +9,9 @@ import { mkdir, rm } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { createHuggingFaceStorage } from "./huggingface.js";
 import { createImageCounter } from "../shared/storage-stats.js";
+import { IMAGE_MIMES, downloadType } from "../shared/file-types.js";
 
 export const MAX_FILE_SIZE = 50 * 1024 * 1024;
-const IMAGE_MIMES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/gif",
-  "image/webp",
-  "image/avif",
-  "image/bmp",
-  "image/tiff",
-  "image/x-icon",
-  "image/vnd.microsoft.icon",
-]);
-const MIME_BY_EXT = new Map([
-  ["png", "image/png"],
-  ["jpg", "image/jpeg"],
-  ["jpeg", "image/jpeg"],
-  ["gif", "image/gif"],
-  ["webp", "image/webp"],
-  ["avif", "image/avif"],
-  ["bmp", "image/bmp"],
-  ["tif", "image/tiff"],
-  ["tiff", "image/tiff"],
-  ["ico", "image/x-icon"],
-]);
 const configFrom = (env) => ({
   token: env.HF_TOKEN || "",
   repo: env.HF_REPO || "",
@@ -58,7 +36,7 @@ const validRevision = (value) =>
   !value.endsWith(".");
 const sendError = (res, status, error) => res.status(status).json({ error });
 const generatedPath =
-  /^\d{4}\/\d{2}\/\d{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:png|jpg|gif|webp|avif|bmp|tif|tiff|ico)$/;
+  /^\d{4}\/\d{2}\/\d{2}\/[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[a-z0-9]{1,16}$/;
 
 export function createApp(options = {}) {
   const env = options.env ?? process.env;
@@ -178,58 +156,69 @@ export function createApp(options = {}) {
         } else if (!req.file) {
           status = 400;
           failure = new Error("A single file field is required");
+        } else if (!req.file.size) {
+          status = 400;
+          failure = new Error("Empty files are not supported");
         } else if (req.file.size > maxFileSize) {
           status = 413;
           failure = new Error("File exceeds 50 MiB limit");
         } else {
-          const detected = await fileTypeFromFile(req.file.path);
-          if (!detected || !IMAGE_MIMES.has(detected.mime)) {
-            status = 415;
-            failure = new Error(
-              "Only supported raster image files are allowed",
-            );
-          } else {
-            controller.signal.throwIfAborted();
-            const id = randomUUID(),
-              now = new Date();
-            const datePath = [
-              now.getUTCFullYear(),
-              String(now.getUTCMonth() + 1).padStart(2, "0"),
-              String(now.getUTCDate()).padStart(2, "0"),
-            ].join("/");
-            const ext = detected.ext === "jpeg" ? "jpg" : detected.ext;
-            const objectPath = datePath + "/" + id + "." + ext;
-            try {
-              await storage.upload({
-                path: objectPath,
-                filePath: req.file.path,
-                type: detected.mime,
-                signal: controller.signal,
-              });
-              imageCounter.invalidate();
-              controller.signal.throwIfAborted();
-            } catch (error) {
-              error.status = controller.signal.aborted ? 504 : 502;
+          const signature = await fileTypeFromFile(req.file.path).catch(
+            (error) => {
+              if (
+                ["EndOfStreamError", "UnexpectedEOFError"].includes(error.name)
+              )
+                return undefined;
               throw error;
-            }
-            const original = req.file.originalname || "image." + ext;
-            const decoded = Buffer.from(original, "latin1").toString("utf8");
-            const filename = decoded.includes("\uFFFD") ? original : decoded;
-            const name =
-              path
-                .basename(filename)
-                .replace(/[\r\n\0]/g, "")
-                .slice(0, 255) || "image." + ext;
-            result = {
-              id,
-              name,
-              size: req.file.size,
-              type: detected.mime,
+            },
+          );
+          const detected =
+            signature && IMAGE_MIMES.get(signature.ext) === signature.mime
+              ? signature
+              : {
+                  ...downloadType(req.file.originalname),
+                  mime: "application/octet-stream",
+                };
+          controller.signal.throwIfAborted();
+          const id = randomUUID(),
+            now = new Date();
+          const datePath = [
+            now.getUTCFullYear(),
+            String(now.getUTCMonth() + 1).padStart(2, "0"),
+            String(now.getUTCDate()).padStart(2, "0"),
+          ].join("/");
+          const ext = detected.ext === "jpeg" ? "jpg" : detected.ext;
+          const objectPath = datePath + "/" + id + "." + ext;
+          try {
+            await storage.upload({
               path: objectPath,
-              url: "/file/" + objectPath,
-              createdAt: now.toISOString(),
-            };
+              filePath: req.file.path,
+              type: detected.mime,
+              signal: controller.signal,
+            });
+            imageCounter.invalidate();
+            controller.signal.throwIfAborted();
+          } catch (error) {
+            error.status = controller.signal.aborted ? 504 : 502;
+            throw error;
           }
+          const original = req.file.originalname || "image." + ext;
+          const decoded = Buffer.from(original, "latin1").toString("utf8");
+          const filename = decoded.includes("\uFFFD") ? original : decoded;
+          const name =
+            path
+              .basename(filename)
+              .replace(/[\r\n\0]/g, "")
+              .slice(0, 255) || "image." + ext;
+          result = {
+            id,
+            name,
+            size: req.file.size,
+            type: detected.mime,
+            path: objectPath,
+            url: "/file/" + objectPath,
+            createdAt: now.toISOString(),
+          };
         }
       } catch (error) {
         failure = error;
@@ -278,13 +267,16 @@ export function createApp(options = {}) {
         );
       res.set(
         "Content-Type",
-        MIME_BY_EXT.get(path.extname(objectPath).slice(1)) ||
+        IMAGE_MIMES.get(path.extname(objectPath).slice(1)) ||
           "application/octet-stream",
       );
       res.set(
         "Cache-Control",
         config.private ? "private, no-store" : "public, max-age=3600",
       );
+      if (!IMAGE_MIMES.has(path.extname(objectPath).slice(1)))
+        res.set("Content-Disposition", "attachment");
+      res.set("Content-Security-Policy", "default-src 'none'; sandbox");
       res.set("X-Content-Type-Options", "nosniff");
       const stream = Readable.fromWeb(upstream.body);
       const cancelUpstream = () => {
