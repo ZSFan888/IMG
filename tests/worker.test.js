@@ -135,6 +135,25 @@ test("Worker issues signed LFS tickets then validates actual object before commi
   });
   assert.equal(tampered.status, 401);
 });
+test("Worker rejects a redirected Hugging Face request without forwarding the token", async () => {
+  const calls = [];
+  const worker = createWorker(async (url, init) => {
+    assert.equal(init.redirect, "manual");
+    calls.push(url);
+    return Response.redirect("https://other.example/", 307);
+  });
+  const response = await worker.fetch(
+    new Request("https://img.example/api/upload/prepare", {
+      method: "POST",
+      headers: { Authorization: "Bearer upload-secret" },
+      body: JSON.stringify(await info()),
+    }),
+    env,
+  );
+  assert.equal(response.status, 502);
+  assert.match((await response.json()).error, /重定向/);
+  assert.deepEqual(calls, ["https://huggingface.co/api/datasets/owner/images"]);
+});
 test("Worker rejects over 50MiB, wrong samples, cross-site and oversized JSON without HF calls", async () => {
   const f = fixture();
   const valid = await info();

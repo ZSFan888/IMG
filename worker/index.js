@@ -182,13 +182,28 @@ async function verify(ticket, c) {
 }
 const datasetUrl = (c) => "https://huggingface.co/api/datasets/" + c.repo;
 const repoUrl = (c) => "https://huggingface.co/datasets/" + c.repo;
-async function hfFetch(url, init = {}, c, fetcher) {
-  return fetcher(url, {
+async function fetchWithoutRedirect(url, init, fetcher) {
+  const response = await fetcher(url, {
     ...init,
-    headers: { Authorization: "Bearer " + c.token, ...init.headers },
     signal: AbortSignal.timeout(25000),
-    redirect: "error",
+    // Workers requires manual mode to reject redirects without forwarding credentials.
+    redirect: "manual",
   });
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    fail(502, "Hugging Face 返回了重定向，请检查 Dataset 路径和分支");
+  }
+  return response;
+}
+function hfFetch(url, init = {}, c, fetcher) {
+  return fetchWithoutRedirect(
+    url,
+    {
+      ...init,
+      headers: { Authorization: "Bearer " + c.token, ...init.headers },
+    },
+    fetcher,
+  );
 }
 async function checkedJson(response) {
   if (!response.ok) {
@@ -588,16 +603,18 @@ export function createWorker(fetcher = fetch) {
           )
             fail(400, "无效的分片信息");
           await checkedJson(
-            await fetcher(p.multipart.href, {
-              method: "POST",
-              headers: {
-                Accept: "application/vnd.git-lfs+json",
-                "Content-Type": "application/vnd.git-lfs+json",
+            await fetchWithoutRedirect(
+              p.multipart.href,
+              {
+                method: "POST",
+                headers: {
+                  Accept: "application/vnd.git-lfs+json",
+                  "Content-Type": "application/vnd.git-lfs+json",
+                },
+                body: JSON.stringify({ oid: p.sha256, parts: body.parts }),
               },
-              body: JSON.stringify({ oid: p.sha256, parts: body.parts }),
-              signal: AbortSignal.timeout(25000),
-              redirect: "error",
-            }),
+              fetcher,
+            ),
           );
           return json({ success: true });
         }
