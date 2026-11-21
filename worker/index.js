@@ -7,6 +7,7 @@ import {
   totalFiles,
   masterKeyValid,
   getRecordedUpload,
+  recordPublicUpload,
 } from "./db.js";
 import { handleAdmin } from "./admin.js";
 import { createFileCounter } from "../shared/storage-stats.js";
@@ -324,7 +325,7 @@ function metadata(p) {
     createdAt: p.createdAt,
   };
 }
-async function commit(p, c, fetcher, fileCounter, content) {
+async function commit(p, c, fetcher, fileCounter, content, env, request) {
   const file = content
     ? {
         key: "file",
@@ -349,6 +350,17 @@ async function commit(p, c, fetcher, fileCounter, content) {
     ),
   );
   fileCounter.invalidate();
+  if (env?.DB) {
+    try {
+      await initializeDatabase(env);
+      await recordPublicUpload(env, {
+        ...p,
+        uploadIp: request?.headers.get("CF-Connecting-IP") || "unknown",
+      });
+    } catch {
+      // D1 records are supplementary; a successful provider commit stays successful.
+    }
+  }
   return json(metadata(p), 201);
 }
 // Validate LFS object size and first bytes at the provider before committing a signed ticket.
@@ -577,7 +589,15 @@ export function createWorker(fetcher = fetch) {
           const content = await bytesLimited(request, p.size);
           if (content.length !== p.size || (await sha(content)) !== p.sha256)
             fail(400, "文件大小或哈希不匹配");
-          return await commit(p, c, fetcher, fileCounter, content);
+          return await commit(
+            p,
+            c,
+            fetcher,
+            fileCounter,
+            content,
+            env,
+            request,
+          );
         }
         const body = await bodyJson(request),
           p = await verify(body.ticket, c);
@@ -617,7 +637,15 @@ export function createWorker(fetcher = fetch) {
           return json({ success: true });
         }
         await verifyObject(p, c, fetcher);
-        return await commit(p, c, fetcher, fileCounter);
+        return await commit(
+          p,
+          c,
+          fetcher,
+          fileCounter,
+          undefined,
+          env,
+          request,
+        );
       } catch (error) {
         return json(
           {

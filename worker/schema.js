@@ -39,4 +39,14 @@ export const DATABASE_SCHEMA = [
     config_id TEXT NOT NULL REFERENCES storage_configs(id)
   )`,
   `CREATE INDEX IF NOT EXISTS files_created_at ON files(created_at DESC, id DESC)`,
+  `CREATE TABLE IF NOT EXISTS upload_records (
+    id TEXT PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    size INTEGER NOT NULL CHECK (size > 0),
+    type TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    upload_ip TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS upload_records_created_at ON upload_records(created_at DESC, id DESC)`,
 ];

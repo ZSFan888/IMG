@@ -48,6 +48,7 @@ test("first homepage visit initializes all D1 tables without secrets or an admin
       "files",
       "site_settings",
       "storage_configs",
+      "upload_records",
     ],
   );
   assert.deepEqual(
@@ -115,6 +116,7 @@ test("fresh binding initialization preserves existing settings accounts sessions
         "admin_users",
         "admin_sessions",
         "files",
+        "upload_records",
       ].map((table) => [
         table,
         f.DB.raw.prepare("SELECT * FROM " + table).all(),

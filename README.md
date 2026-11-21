@@ -102,7 +102,7 @@ npm start
 
 Node 备用后端用官方 `@huggingface/hub` SDK 完成仓库与 LFS 提交；Cloudflare Worker 使用原生 Fetch 实现 preupload、LFS batch、completion 与 NDJSON commit。Worker 不依赖 Node 文件系统或 Express。图片按 UTC 日期与随机 UUID 命名，避免用户文件名造成路径穿越和重名覆盖。仅 Node 备用模式将文件暂存于操作系统临时目录并在成功或失败后清理；Cloudflare Worker 不在磁盘暂存图片。
 
-**两种运行模式**：Cloudflare Workers 采用浏览器直传 LFS，可在 basic 与 multipart 动作之间自适应，提交前由 Worker 验证对象总长及前 512 字节。对于 HF regular 模式，仅接受不超过 512 KiB 的原始文件并在 Worker 中检查 SHA-256 后提交。D1 用于管理 API 的账号、会话、加密配置及文件记录表；当前上传仍使用 Worker 的运行时配置，也不会自动写入 D1 文件记录。Node 备用模式接收至 50 MiB 的文件并由服务端上传 HF，需要可写临时目录；Worker 不使用本地文件系统。
+**两种运行模式**：Cloudflare Workers 采用浏览器直传 LFS，可在 basic 与 multipart 动作之间自适应，提交前由 Worker 验证对象总长及前 512 字节。对于 HF regular 模式，仅接受不超过 512 KiB 的原始文件并在 Worker 中检查 SHA-256 后提交。D1 用于管理 API 的账号、会话、加密配置及文件记录表；首次首页访问会自动创建这些表及公开上传记录表。上传成功后会把文件名、路径、大小、类型、时间和访客 IP 写入 `upload_records`，不保存 Token；D1 写入失败不会回滚已经完成的 Hugging Face 上传。当前首页历史记录仍保存在浏览器，D1 记录为后续跨设备历史和管理后台提供数据。Node 备用模式接收至 50 MiB 的文件并由服务端上传 HF，需要可写临时目录；Worker 不使用本地文件系统。
 
 私有 Dataset 不等于私有外链：本服务的图片链接是可公开读取的随机链接，知道链接即可查看。不要上传机密内容。HF 的配额、可用性、服务条款和网络速度仍然适用；不要把个人 Dataset 当作有 SLA 的无限 CDN。
 

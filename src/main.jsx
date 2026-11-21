@@ -22,6 +22,24 @@ import "./style.css";
 import { uploadDirect } from "./upload.js";
 const MAX = 50 * 1024 * 1024;
 const FORMATS = ["URL", "Markdown", "HTML", "BBCode"];
+function classifyUploadError(error, status) {
+  const text = String(error || "");
+  if (status === 413 || /50 ?MB|过大|请求体过大/i.test(text))
+    return "文件超过 50 MB 上限";
+  if (status === 429 || /频繁|rate limit/i.test(text))
+    return "上传过于频繁，请稍后重试";
+  if (
+    status === 401 ||
+    status === 403 ||
+    /权限|凭证|token|permission/i.test(text)
+  )
+    return "存储权限不足，请检查 Hugging Face Token";
+  if (status === 404 || /仓库|分支|dataset|not found/i.test(text))
+    return "存储仓库或分支不存在，请检查配置";
+  if (/timeout|超时/i.test(text)) return "上传超时，请检查网络后重试";
+  if (/network|网络|连接/i.test(text)) return "网络连接失败，请重试";
+  return "上传失败，请稍后重试";
+}
 const isImage = (item) =>
   /\.(jpe?g|png|gif|webp|avif|bmp|tiff?|ico)$/i.test(item.url || item.name);
 function loadHistory() {
@@ -95,7 +113,7 @@ function CopyLink({ item, format }) {
     if (await writeClipboard(text)) {
       setCopied(true);
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => setCopied(false), 1800);
+      timer.current = setTimeout(() => setCopied(false), 3000);
     } else if (value.current) {
       // Leave the original text selected if the browser refuses clipboard access.
       const range = document.createRange();
@@ -382,7 +400,10 @@ function App() {
         }
       } catch (error) {
         if (!controller.signal.aborted && error.name !== "AbortError") {
-          update(item.id, { status: "error", error: error.message });
+          update(item.id, {
+            status: "error",
+            error: classifyUploadError(error.message),
+          });
         }
       } finally {
         requests.current.delete(item.id);
@@ -424,18 +445,24 @@ function App() {
           });
           finish(true);
         } catch (e) {
-          update(item.id, { status: "error", error: e.message });
+          update(item.id, {
+            status: "error",
+            error: classifyUploadError(e.message, xhr.status),
+          });
           finish();
         }
       };
       xhr.onerror = () => {
-        update(item.id, { status: "error", error: "网络连接失败，请重试" });
+        update(item.id, {
+          status: "error",
+          error: classifyUploadError("网络连接失败"),
+        });
         finish();
       };
       xhr.ontimeout = () => {
         update(item.id, {
           status: "error",
-          error: "上传超时，请检查仓库后重试",
+          error: classifyUploadError("上传超时"),
         });
         finish();
       };
@@ -447,7 +474,7 @@ function App() {
       } catch {
         update(item.id, {
           status: "error",
-          error: "无法发起上传请求，请重试。",
+          error: classifyUploadError("网络连接失败"),
         });
         finish();
       }
@@ -510,6 +537,29 @@ function App() {
       urls.current.delete(item.local);
     }
     setItems((old) => old.filter((i) => i.id !== item.id));
+  }
+  function clearCompleted() {
+    const completed = new Set(
+      items
+        .filter((item) => sessionIds.has(item.id) && item.status === "done")
+        .map((item) => item.id),
+    );
+    items.forEach((item) => {
+      if (completed.has(item.id) && item.local) {
+        URL.revokeObjectURL(item.local);
+        urls.current.delete(item.local);
+      }
+    });
+    setItems((old) =>
+      old.map((item) =>
+        completed.has(item.id) ? { ...item, local: undefined } : item,
+      ),
+    );
+    setSessionIds((old) => {
+      const next = new Set(old);
+      completed.forEach((id) => next.delete(id));
+      return next;
+    });
   }
   function toggleTheme() {
     const next = theme === "light" ? "dark" : "light";
@@ -701,6 +751,13 @@ function App() {
                 {sessionItems.filter((item) => item.status === "done").length} /{" "}
                 {sessionItems.length} 已完成
               </span>
+              <button
+                className="clear-history"
+                disabled={!sessionItems.some((item) => item.status === "done")}
+                onClick={clearCompleted}
+              >
+                清除已完成
+              </button>
             </div>
             <div className="file-list">
               {sessionItems.map((item) => (

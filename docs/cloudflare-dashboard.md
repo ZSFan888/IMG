@@ -68,7 +68,8 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
    ```sql
    SELECT name FROM sqlite_master
    WHERE type = 'table' AND name IN (
-     'admin_sessions', 'admin_users', 'files', 'site_settings', 'storage_configs'
+     'admin_sessions', 'admin_users', 'files', 'site_settings',
+     'storage_configs', 'upload_records'
    )
    ORDER BY name;
    ```
@@ -77,6 +78,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 4. 返回首页，点击“选择文件”选择一张小 PNG 或 JPG（建议低于 512 KiB）。“本次上传”直接显示进度和四种格式的链接，点击任一链接即可复制，绿色外框和手写对勾表示成功。上传失败可在当前文件下重试，上传中可取消。上传成功后在新窗口打开复制的图片外链。确认能看到原图，也可以在 Hugging Face 的 Dataset 文件列表核对。若需要验证大图直传，再传一张超过 512 KiB 且不超过 50 MiB 的测试图，确认 Dataset 对该文件使用 LFS。
 5. 也可选择一个小 TXT、PDF 或 ZIP，直接在“本次上传”复制 URL，在新窗口打开确认下载。普通文件只提供附件下载，图片支持预览；所有文件保持 50 MiB 上限。刷新后首页不显示旧记录，可点击主题切换左侧的钟表按钮打开历史记录，再展开对应文件查看链接。历史记录保存在当前浏览器，清空记录不会删除云端文件。
 6. 上传区下方会显示当前 Dataset 分支的文件总数和当前访客 IP，无需新增绑定或变量。仓库中已有的图片、文档、视频等文件都计入，根目录 README.md、.gitattributes、.gitignore、.huggingface 仓库元数据不计入。成功计数最多缓存 30 秒，上传完成会主动刷新；若显示 `—`，请检查 Dataset 是否已创建，以及 Token 是否有读取权限。
+7. 每次上传成功提交到 Hugging Face 后，Worker 会把公开上传记录写入绑定的 D1 `upload_records` 表，包含随机 ID、文件路径、原文件名、大小、类型、创建时间和 Cloudflare 提供的访客 IP。Token 不会写入 D1；如果 D1 临时不可用，文件仍保持上传成功。首次首页访问会自动创建该表，已有数据库不会被清空。
 
 ## 6. 自定义域名与后续更新
 
@@ -92,7 +94,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 | 构建错误：Worker 名称不一致                             | 确认连接的是名为 `img-hf` 的 Worker。根目录留空或填 `/`。                                                                                                                            |
 | 找不到 `dist/` 或 `/api/config` 返回 HTML / 404         | 检查构建命令是否成功、是否部署成 Worker 并包含静态资源，以及访问的是否为 Worker 的正式地址。                                                                                         |
 | Git 构建报 D1 权限或绑定错误                            | 到 **Bindings** 添加或确认大写 `DB`，下拉选择同一 Cloudflare 账号的数据库，保存后在构建历史点 **Retry build**。如果之前从 GitHub 新建但没有成功发布，先按第 2 节发布 Worker 并绑定。 |
-| 首页正常，但 D1 中没有项目表                            | 确认 `DB` 已绑定并保存到当前 Worker；访问正式域名首页后，在 **D1 SQL Database** 中查看同一个数据库。                                                                                 |
+| 首页正常，但 D1 中没有项目表                            | 确认 `DB` 已绑定并保存到当前 Worker；访问正式域名首页后，在 **D1 SQL Database** 中查看同一个数据库。首次访问会创建 `upload_records`，上传成功后才会出现记录。                        |
 | `/api/config` 显示 `configured: false` 或上传提示未配置 | 确认 `HF_REPO` 是形如 `owner/dataset` 的运行时 Text，而 `HF_TOKEN` 已作为运行时 Secret 部署。                                                                                        |
 | 上传返回 `502` 或提示仓库未启用 LFS                     | 检查 Token 是否有目标 Dataset 的读取与写入权限、仓库路径/分支是否存在、Hugging Face 配额和服务状态。先用小图验证读写权限；只在大图失败时进一步检查 `.gitattributes` 和 LFS 设置。    |
 | API 返回 `429`                                          | 等待约一分钟后重试；项目对上传 API 按来源 IP 限流，一张图可能发起多个请求。                                                                                                          |

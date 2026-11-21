@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createWorker } from "../worker/index.js";
+import { createD1 } from "./helpers/d1.js";
 const PNG = Uint8Array.from(
   Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pZ8AAAAASUVORK5CYII=",
@@ -26,6 +27,7 @@ function fixture({
   multipart = false,
   actualSize = PNG.length,
   actualBytes = PNG,
+  database = null,
 } = {}) {
   const calls = [];
   const fetcher = async (url, init = {}) => {
@@ -85,7 +87,10 @@ function fixture({
       body: body === undefined ? undefined : JSON.stringify(body),
       ...extra,
     });
-    const response = await worker.fetch(request, env);
+    const response = await worker.fetch(
+      request,
+      database ? { ...env, DB: database } : env,
+    );
     return { status: response.status, data: await response.json() };
   };
   return { worker, calls, call };
@@ -177,6 +182,74 @@ test("Worker issues signed LFS tickets then validates actual object before commi
     ticket: prepared.data.ticket + "x",
   });
   assert.equal(tampered.status, 401);
+});
+
+test("successful Worker commits record public upload metadata in D1 without storing secrets", async (t) => {
+  const DB = createD1({ migrate: false });
+  t.after(() => DB.close());
+  const f = fixture({ database: DB });
+  const prepared = await f.call("/api/upload/prepare", await info());
+  const result = await f.call(
+    "/api/upload/commit",
+    {
+      ticket: prepared.data.ticket,
+    },
+    { headers: { "CF-Connecting-IP": "203.0.113.44" } },
+  );
+  assert.equal(result.status, 201);
+  assert.deepEqual(
+    DB.raw
+      .prepare(
+        "SELECT id, path, name, size, type, upload_ip FROM upload_records",
+      )
+      .all()
+      .map((row) => ({ ...row })),
+    [
+      {
+        id: result.data.id,
+        path: result.data.path,
+        name: result.data.name,
+        size: result.data.size,
+        type: result.data.type,
+        upload_ip: "203.0.113.44",
+      },
+    ],
+  );
+  assert.equal(
+    DB.raw
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'upload_records'",
+      )
+      .get().name,
+    "upload_records",
+  );
+  assert.equal(
+    DB.raw
+      .prepare(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'upload_records'",
+      )
+      .get()
+      .sql.includes("token"),
+    false,
+  );
+});
+
+test("D1 record failures do not turn a successful provider commit into an upload failure", async () => {
+  const failingDB = {
+    prepare() {
+      throw new Error("D1 unavailable");
+    },
+    batch: async () => {
+      throw new Error("D1 unavailable");
+    },
+  };
+  const f = fixture({ database: failingDB });
+  const prepared = await f.call("/api/upload/prepare", await info());
+  const result = await f.call("/api/upload/commit", {
+    ticket: prepared.data.ticket,
+  });
+  assert.equal(result.status, 201);
+  assert.equal(result.data.name, "图片.png");
 });
 test("Worker accepts ordinary files in LFS and regular modes and serves them as downloads", async () => {
   const bytes = new TextEncoder().encode("<script>alert('download')</script>");

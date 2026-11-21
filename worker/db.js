@@ -268,3 +268,30 @@ export async function totalFiles(env) {
     .first();
   return Number(row.total);
 }
+
+export async function recordPublicUpload(env, p) {
+  const db = requireDatabase(env);
+  if (
+    !p?.id ||
+    !p.path ||
+    !p.name ||
+    !Number.isSafeInteger(p.size) ||
+    p.size <= 0 ||
+    !p.type
+  )
+    throw new DatabaseError(400, "上传记录信息无效");
+  await db
+    .prepare(
+      "INSERT OR IGNORE INTO upload_records (id, path, name, size, type, created_at, upload_ip) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(
+      p.id,
+      p.path,
+      p.name,
+      p.size,
+      p.type,
+      p.createdAt || new Date().toISOString(),
+      p.uploadIp || "unknown",
+    )
+    .run();
+}

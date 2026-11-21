@@ -376,9 +376,29 @@ test.describe("IMG image hosting UI", () => {
     });
     const row = page.locator(".current-uploads .file-row").first();
     await expect(row).toContainText("上传失败");
+    await expect(row).toContainText("上传失败，请稍后重试");
     await row.getByRole("button", { name: "重试上传" }).click();
     await expect(row.locator(".link-field")).toHaveCount(4);
     expect(attempts).toBe(2);
+  });
+
+  test("clears completed uploads from the current queue while keeping history", async ({
+    page,
+  }) => {
+    await openApp(page);
+    await mockUpload(page, (route) =>
+      route.fulfill({ status: 201, json: successPayload("clear.png") }),
+    );
+    await page.locator("input[type=file]").setInputFiles({
+      name: "clear.png",
+      mimeType: "image/png",
+      buffer: png(),
+    });
+    await expect(page.locator(".current-uploads .file-row")).toHaveCount(1);
+    await page.getByRole("button", { name: "清除已完成" }).click();
+    await expect(page.locator(".current-uploads")).toHaveCount(0);
+    await page.getByRole("button", { name: "历史记录", exact: true }).click();
+    await expect(page.locator(".history-dialog .file-row")).toHaveCount(1);
   });
 
   test("rejects files over 50 MiB on the client without calling upload API", async ({
