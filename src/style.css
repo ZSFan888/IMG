@@ -311,7 +311,7 @@ i {
 .site-stats {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: center;
   gap: 6px 20px;
   margin: 12px 2px 0;
   color: var(--muted);
@@ -319,11 +319,15 @@ i {
 }
 .site-stats > div {
   display: flex;
-  gap: 7px;
-  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 150px;
+  text-align: center;
 }
 .site-stats dt {
   flex-shrink: 0;
+  font-size: 11px;
 }
 .site-stats dd {
   margin: 0;
@@ -1110,7 +1114,7 @@ main {
 .site-stats {
   margin: 20px 0 0;
   padding: 13px 16px;
-  justify-content: flex-start;
+  justify-content: center;
   gap: 10px 26px;
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -1118,8 +1122,8 @@ main {
   box-shadow: 0 4px 16px #14294c07;
 }
 .site-stats > div {
-  align-items: baseline;
-  gap: 6px;
+  align-items: center;
+  gap: 3px;
 }
 .site-stats dd {
   font-weight: 650;

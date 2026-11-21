@@ -707,7 +707,7 @@ function App() {
           }}
         >
           <div className="upload-corner" aria-hidden="true">
-            UPLOAD YOUR FILES <span>↗</span>
+            UPLOAD YOUR FILES
           </div>
           <div className="upload-symbol" aria-hidden="true">
             <UploadCloud size={36} strokeWidth={1.5} />
