@@ -5,21 +5,15 @@ import {
   UploadCloud,
   Moon,
   Sun,
-  ArrowUpRight,
-  Check,
-  Copy,
   X,
   Image,
-  ShieldCheck,
-  Layers,
-  Link,
   RefreshCw,
-  HardDrive,
   AlertCircle,
 } from "lucide-react";
 import "./style.css";
 import { uploadDirect } from "./upload.js";
 const MAX = 50 * 1024 * 1024;
+const FORMATS = ["URL", "Markdown", "HTML", "BBCode"];
 const TYPES = [
   "image/jpeg",
   "image/png",
@@ -64,6 +58,77 @@ function formatLink(item, format) {
   if (format === "BBCode") return "[img]" + url + "[/img]";
   return url;
 }
+
+async function writeClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // The fallback also supports local deployments served over HTTP.
+    const field = document.createElement("textarea");
+    field.value = text;
+    field.readOnly = true;
+    field.className = "clipboard-fallback";
+    const focused = document.activeElement;
+    document.body.append(field);
+    field.select();
+    try {
+      return document.execCommand("copy");
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+      focused?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function CopyLink({ item, format }) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef();
+  const value = useRef();
+  const text = formatLink(item, format);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  async function copy() {
+    if (await writeClipboard(text)) {
+      setCopied(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1800);
+    } else if (value.current) {
+      // Leave the original text selected if the browser refuses clipboard access.
+      const range = document.createRange();
+      range.selectNodeContents(value.current);
+      window.getSelection()?.removeAllRanges();
+      window.getSelection()?.addRange(range);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className={"link-field" + (copied ? " copied" : "")}
+      aria-label={`${item.name} · ${format} · ${copied ? "已复制" : "复制链接"}`}
+      onClick={copy}
+    >
+      <span className="link-content" aria-hidden={copied}>
+        <span className="link-format">{format}</span>
+        <span className="link-value" ref={value}>
+          {text}
+        </span>
+      </span>
+      {copied && (
+        <span className="link-confirmation">
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path pathLength="1" d="M4.5 12.5 9.5 17.5 19.5 7" />
+          </svg>
+          已复制
+        </span>
+      )}
+    </button>
+  );
+}
+
 const bytes = (n) =>
   n >= 1024 * 1024
     ? (n / 1024 / 1024).toFixed(1) + " MB"
@@ -72,13 +137,11 @@ function App() {
   const [items, setItems] = useState(loadHistory),
     [config, setConfig] = useState(null),
     [configError, setConfigError] = useState(""),
-    [format, setFormat] = useState("URL"),
     [drag, setDrag] = useState(false),
     [notice, setNotice] = useState(""),
     [theme, setTheme] = useState(
       document.documentElement.dataset.theme || "light",
     ),
-    [view, setView] = useState("all"),
     [preview, setPreview] = useState(null);
   const input = useRef(),
     viewer = useRef(),
@@ -94,7 +157,7 @@ function App() {
         return r.json();
       })
       .then(setConfig)
-      .catch(() => setConfigError("无法连接上传服务，请确认后端已启动。"));
+      .catch(() => setConfigError("无法连接上传服务。"));
   };
   useEffect(() => {
     refresh();
@@ -157,12 +220,10 @@ function App() {
             progress: 100,
             file: undefined,
           });
-          setNotice(item.name + " 上传成功");
         }
       } catch (error) {
         if (!controller.signal.aborted && error.name !== "AbortError") {
           update(item.id, { status: "error", error: error.message });
-          setNotice(item.name + "：" + error.message);
         }
       } finally {
         requests.current.delete(item.id);
@@ -202,16 +263,13 @@ function App() {
             progress: 100,
             file: undefined,
           });
-          setNotice(item.name + " 上传成功");
         } catch (e) {
           update(item.id, { status: "error", error: e.message });
-          setNotice(item.name + "：" + e.message);
         }
         finish();
       };
       xhr.onerror = () => {
         update(item.id, { status: "error", error: "网络连接失败，请重试" });
-        setNotice(item.name + "：网络连接失败，请重试。");
         finish();
       };
       xhr.ontimeout = () => {
@@ -237,9 +295,10 @@ function App() {
   }
   function addFiles(files) {
     if (!config?.configured) {
-      setNotice("请先在服务端配置 Hugging Face 仓库和 Token。");
+      if (!config && !configError) setNotice("上传服务正在连接，请稍候。");
       return;
     }
+    setNotice("");
     const added = [];
     for (const file of files) {
       if (file.size > MAX) {
@@ -286,7 +345,7 @@ function App() {
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  }, [config]);
+  }, [config, configError]);
   function remove(item) {
     requests.current.get(item.id)?.abort();
     queue.current = queue.current.filter((i) => i.id !== item.id);
@@ -296,14 +355,6 @@ function App() {
     }
     setItems((old) => old.filter((i) => i.id !== item.id));
   }
-  async function copy(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setNotice("已复制到剪贴板");
-    } catch {
-      setNotice("无法自动复制，请选中链接手动复制。");
-    }
-  }
   function toggleTheme() {
     const next = theme === "light" ? "dark" : "light";
     setTheme(next);
@@ -312,9 +363,7 @@ function App() {
       localStorage.setItem("img-theme", next);
     } catch {}
   }
-  const done = items.filter((i) => i.status === "done"),
-    active = items.filter((i) => ["queued", "uploading"].includes(i.status)),
-    shown = items.filter((i) => view === "all" || i.status === "done");
+  const active = items.some((i) => ["queued", "uploading"].includes(i.status));
   return (
     <>
       <a className="skip" href="#main">
@@ -331,7 +380,6 @@ function App() {
           </span>
         </a>
         <nav aria-label="工具">
-          <span className="header-note">每一张图片，都值得被分享。</span>
           <button
             className="icon-button"
             onClick={toggleTheme}
@@ -339,39 +387,13 @@ function App() {
           >
             {theme === "light" ? <Moon size={19} /> : <Sun size={19} />}
           </button>
-          <a
-            className="github"
-            href="https://huggingface.co/docs/hub/datasets"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Hugging Face <ArrowUpRight size={14} />
-          </a>
         </nav>
       </header>
       <main id="main">
-        <div className="eyebrow">
-          <span className="small-line" /> SIMPLE IMAGE HOSTING
-        </div>
-        <div className="hero">
-          <div>
-            <h1>
-              轻松存储，<span>自在分享。</span>
-            </h1>
-            <p>让图片拥有一个链接，让灵感随处可见。</p>
-          </div>
-          <span className="storage-badge">
-            <span className={config?.configured ? "dot" : "dot off"} />{" "}
-            {config?.configured ? "Hugging Face 已配置" : "Hugging Face 存储"}
-          </span>
-        </div>
         {(configError || (config && !config.configured)) && (
           <div className="config-warning">
             <AlertCircle size={17} />
-            <span>
-              {configError ||
-                "存储尚未配置。请在服务端设置 HF_TOKEN 和 HF_REPO 后开始上传。"}
-            </span>
+            <span>{configError || "图片存储尚未配置。"}</span>
             <button onClick={refresh} aria-label="重新检查存储配置">
               <RefreshCw size={16} />
             </button>
@@ -393,18 +415,16 @@ function App() {
             addFiles([...e.dataTransfer.files]);
           }}
         >
-          <div className="upload-corner">
-            UPLOAD YOUR IMAGES <span>↗</span>
-          </div>
-          <div className="upload-symbol">
+          <div className="upload-symbol" aria-hidden="true">
             <UploadCloud size={36} strokeWidth={1.5} />
-            <span className="symbol-spark">+</span>
           </div>
-          <h2>{drag ? "松开鼠标，即刻上传" : "将图片拖到这里"}</h2>
-          <p>或者点击下方按钮，选择你想分享的图片</p>
-          <button className="primary" onClick={() => input.current.click()}>
+          <button
+            className="primary"
+            disabled={!config?.configured || !!configError}
+            onClick={() => input.current.click()}
+          >
             <ImagePlus size={18} />
-            选择图片 <span>↑</span>
+            选择图片
           </button>
           <input
             ref={input}
@@ -417,98 +437,39 @@ function App() {
               e.target.value = "";
             }}
           />
-          <div className="upload-meta">
-            <span>支持批量上传</span>
-            <i />{" "}
-            <span>
-              单文件最大 <strong>50 MB</strong>
-            </span>
-            <i />
-            <span>Ctrl / ⌘ + V 粘贴</span>
-          </div>
-          <div className="formats">
-            JPG · PNG · GIF · WEBP · AVIF · BMP · TIFF · ICO
-          </div>
+          <p className="upload-meta">
+            {drag ? "松开即可上传" : "支持拖拽和粘贴 · 单张最多 50 MB"}
+          </p>
         </section>
-        <div className="benefits">
-          <span>
-            <ShieldCheck size={16} />
-            Token 仅保存在服务端
-          </span>
-          <span>
-            <Layers size={16} />
-            保留原图，不压缩画质
-          </span>
-          <span>
-            <Link size={16} />
-            一键生成多格式外链
-          </span>
+        <div className="notice" role="status">
+          {notice && (
+            <>
+              <span>{notice}</span>
+              <button aria-label="关闭提示" onClick={() => setNotice("")}>
+                <X size={16} />
+              </button>
+            </>
+          )}
         </div>
-        <section className="results" aria-labelledby="results-title">
-          <div className="section-heading">
-            <div>
-              <h2 id="results-title">
-                上传记录 <span>{items.length.toString().padStart(2, "0")}</span>
-              </h2>
-              <p>记录仅保存在当前浏览器，清除记录不会删除云端图片。</p>
-            </div>
-            <button
-              className="text-button"
-              disabled={!done.length}
-              onClick={() =>
-                copy(done.map((i) => formatLink(i, format)).join("\n"))
-              }
-            >
-              <Copy size={15} />
-              复制全部
-            </button>
-          </div>
-          <div className="result-toolbar">
-            <div className="filters">
+        {items.length > 0 && (
+          <section className="results" aria-labelledby="results-title">
+            <div className="section-heading">
+              <h2 id="results-title">上传记录</h2>
               <button
-                aria-pressed={view === "all"}
-                className={view === "all" ? "selected" : ""}
-                onClick={() => setView("all")}
+                className="clear-history"
+                aria-label="清空本地上传记录"
+                disabled={active}
+                onClick={() => {
+                  urls.current.forEach((url) => URL.revokeObjectURL(url));
+                  urls.current.clear();
+                  setItems([]);
+                }}
               >
-                全部{items.length > 0 ? " " + items.length : ""}
-              </button>
-              <button
-                aria-pressed={view === "done"}
-                className={view === "done" ? "selected" : ""}
-                onClick={() => setView("done")}
-              >
-                已完成{done.length > 0 ? " " + done.length : ""}
+                清空记录
               </button>
             </div>
-            <label className="format-select">
-              链接格式
-              <select
-                value={format}
-                onChange={(e) => setFormat(e.target.value)}
-              >
-                {["URL", "Markdown", "HTML", "BBCode"].map((f) => (
-                  <option key={f}>{f}</option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {!shown.length ? (
-            <div className="empty">
-              <span className="empty-symbol">
-                <Image size={27} strokeWidth={1.5} />
-              </span>
-              <h3>
-                {view === "done" ? "还没有已完成的图片" : "还没有上传图片"}
-              </h3>
-              <p>
-                {view === "done"
-                  ? "上传完成后，你的图片链接会出现在这里。"
-                  : "从第一张图片开始，分享你的精彩。"}
-              </p>
-            </div>
-          ) : (
             <div className="file-list">
-              {shown.map((item) => (
+              {items.map((item) => (
                 <article className="file-row" key={item.id}>
                   <button
                     className="thumbnail"
@@ -523,46 +484,21 @@ function App() {
                   <div className="file-body">
                     <div className="file-top">
                       <h3 title={item.name}>{item.name}</h3>
-                      <span className={"file-status " + item.status}>
-                        {item.status === "done" ? (
-                          <>
-                            <Check size={13} />
-                            已完成
-                          </>
-                        ) : item.status === "error" ? (
-                          "上传失败"
-                        ) : item.status === "queued" ? (
-                          "等待上传"
-                        ) : (
-                          "上传中 " + (item.progress || 0) + "%"
-                        )}
-                      </span>
+                      {item.status !== "done" && (
+                        <span className={"file-status " + item.status}>
+                          {item.status === "error"
+                            ? "上传失败"
+                            : item.status === "queued"
+                              ? "等待上传"
+                              : (item.progress || 0) + "%"}
+                        </span>
+                      )}
                     </div>
                     <div className="file-meta">
                       {bytes(item.size)}
-                      <span>·</span>
-                      {item.status === "uploading" && item.progress >= 99
-                        ? "正在写入 Hugging Face…"
-                        : item.status === "error"
-                          ? item.error
-                          : "原图存储"}
+                      {item.status === "error" && <span>{item.error}</span>}
                     </div>
-                    {item.status === "done" ? (
-                      <div className="link-field">
-                        <input
-                          aria-label={item.name + " 的 " + format + " 链接"}
-                          value={formatLink(item, format)}
-                          readOnly
-                          onFocus={(e) => e.target.select()}
-                        />
-                        <button
-                          onClick={() => copy(formatLink(item, format))}
-                          aria-label={"复制 " + item.name + " 链接"}
-                        >
-                          <Copy size={15} />
-                        </button>
-                      </div>
-                    ) : item.status === "uploading" ? (
+                    {item.status === "uploading" ? (
                       <progress
                         max="100"
                         value={item.progress || 0}
@@ -593,63 +529,19 @@ function App() {
                   >
                     <X size={17} />
                   </button>
+                  {item.status === "done" && (
+                    <div className="link-list">
+                      {FORMATS.map((format) => (
+                        <CopyLink key={format} item={item} format={format} />
+                      ))}
+                    </div>
+                  )}
                 </article>
               ))}
             </div>
-          )}
-          <div className="result-bottom">
-            <span>
-              <HardDrive size={14} />
-              {done.length} 张已完成
-              {active.length ? " · " + active.length + " 张处理中" : ""}
-            </span>
-            <button
-              disabled={!items.length || active.length > 0}
-              onClick={() => {
-                items.forEach((i) => {
-                  if (i.local) {
-                    URL.revokeObjectURL(i.local);
-                    urls.current.delete(i.local);
-                  }
-                });
-                setItems([]);
-                setNotice("已清空本地记录，云端图片不受影响。");
-              }}
-            >
-              清空记录
-            </button>
-          </div>
-        </section>
-        <div className="policy">
-          <ShieldCheck size={15} />
-          <p>
-            请勿上传违法、侵权或含有个人敏感信息的图片。拥有外链的人可查看图片，请谨慎分享。
-          </p>
-        </div>
-        <div className="notice" role="status">
-          {notice && (
-            <>
-              <span>{notice}</span>
-              <button aria-label="关闭提示" onClick={() => setNotice("")}>
-                <X size={16} />
-              </button>
-            </>
-          )}
-        </div>
+          </section>
+        )}
       </main>
-      <footer>
-        <span className="footer-brand">
-          IMG <span>简单上传，自在分享。</span>
-        </span>
-        <span>
-          Powered by{" "}
-          <a href="https://huggingface.co" target="_blank" rel="noreferrer">
-            Hugging Face ↗
-          </a>
-          <i />
-          50 MB / FILE
-        </span>
-      </footer>
       <dialog
         ref={viewer}
         className="viewer"

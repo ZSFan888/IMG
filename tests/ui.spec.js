@@ -34,10 +34,7 @@ async function openApp(page, initScript) {
     }),
   );
   await page.goto("/");
-  await expect(
-    page.getByRole("heading", { name: "轻松存储，自在分享。" }),
-  ).toBeVisible();
-  await expect(page.getByText("Hugging Face 已配置")).toBeVisible();
+  await expect(page.getByRole("button", { name: "选择图片" })).toBeEnabled();
 }
 
 async function mockUpload(page, handler) {
@@ -65,6 +62,7 @@ test.describe("IMG image hosting UI", () => {
       }),
     );
     await page.reload();
+    await expect(page.getByRole("button", { name: "选择图片" })).toBeEnabled();
     let prepared = false,
       uploaded = false;
     await page.route("**/api/upload/prepare", (route) => {
@@ -96,7 +94,7 @@ test.describe("IMG image hosting UI", () => {
       mimeType: "image/png",
       buffer: png(),
     });
-    await expect(page.locator(".file-row").first()).toContainText("已完成");
+    await expect(page.locator(".file-row .link-field")).toHaveCount(4);
     expect(prepared && uploaded).toBe(true);
   });
 
@@ -117,9 +115,11 @@ test.describe("IMG image hosting UI", () => {
       .toBe("light");
   });
 
-  test("uploads a valid image and exposes URL and Markdown links", async ({
+  test("shows all link formats and copies each with an inline checkmark", async ({
     page,
+    context,
   }) => {
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     await openApp(page);
     await mockUpload(page, async (route) =>
       route.fulfill({
@@ -135,15 +135,36 @@ test.describe("IMG image hosting UI", () => {
     });
     const row = page.locator(".file-row").first();
     await expect(row).toContainText("sunrise.png");
-    await expect(row.getByText("已完成")).toBeVisible();
-    const link = row.locator("input[readonly]");
-    await expect(link).toHaveValue(
-      "http://127.0.0.1:4173/file/2025/01/02/upload-001.png",
-    );
-    await page.getByLabel("链接格式").selectOption("Markdown");
-    await expect(link).toHaveValue(
-      "![sunrise.png](http://127.0.0.1:4173/file/2025/01/02/upload-001.png)",
-    );
+    const url = "http://127.0.0.1:4173/file/2025/01/02/upload-001.png";
+    const expected = {
+      URL: url,
+      Markdown: `![sunrise.png](${url})`,
+      HTML: `<img src="${url}" alt="sunrise.png" />`,
+      BBCode: `[img]${url}[/img]`,
+    };
+    await expect(row.locator(".link-field")).toHaveCount(4);
+    for (const [format, text] of Object.entries(expected)) {
+      await expect(
+        row.getByRole("button", { name: `sunrise.png · ${format} · 复制链接` }),
+      ).toContainText(text);
+    }
+    for (const [format, text] of Object.entries(expected)) {
+      const link = row.getByRole("button", {
+        name: new RegExp(`sunrise.png · ${format} ·`),
+      });
+      await link.click();
+      await expect(link.locator(".link-confirmation")).toHaveText("已复制");
+      await expect(link.locator("path")).toHaveCSS(
+        "animation-name",
+        "draw-check",
+      );
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+        text,
+      );
+      await expect(link.locator(".link-value")).toBeHidden();
+    }
+    await expect(row.locator(".link-value").last()).toBeVisible();
+    await expect(page.getByRole("status")).toBeEmpty();
   });
 
   test("uploads a dropped image", async ({ page }) => {
@@ -170,7 +191,7 @@ test.describe("IMG image hosting UI", () => {
       .locator(".upload-panel")
       .dispatchEvent("drop", { dataTransfer: transfer });
     await expect(page.locator(".file-row").first()).toContainText("drop.png");
-    await expect(page.locator(".file-row").first()).toContainText("已完成");
+    await expect(page.locator(".file-row .link-field")).toHaveCount(4);
   });
 
   test("shows failure and retries the upload successfully", async ({
@@ -200,7 +221,7 @@ test.describe("IMG image hosting UI", () => {
     const row = page.locator(".file-row").first();
     await expect(row).toContainText("上传失败");
     await row.getByRole("button", { name: "重试上传" }).click();
-    await expect(row).toContainText("已完成");
+    await expect(row.locator(".link-field")).toHaveCount(4);
     expect(attempts).toBe(2);
   });
 
@@ -249,7 +270,7 @@ test.describe("IMG image hosting UI", () => {
     await openApp(page);
     const row = page.locator(".file-row").first();
     await expect(row).toContainText("historic.png");
-    await expect(row.locator("input[readonly]")).toHaveValue(
+    await expect(row.locator(".link-value").first()).toHaveText(
       "http://127.0.0.1:4173/file/2024/12/31/old-1.png",
     );
   });
@@ -257,7 +278,20 @@ test.describe("IMG image hosting UI", () => {
   test("has no horizontal overflow at 320, 390 and 1440 pixels", async ({
     page,
   }) => {
-    await openApp(page);
+    await openApp(page, () =>
+      localStorage.setItem(
+        "img-history",
+        JSON.stringify([
+          {
+            id: "wide",
+            name: "long-" + "x".repeat(200) + ".png",
+            size: 68,
+            url: "/file/2025/01/02/" + "x".repeat(128) + ".png",
+          },
+        ]),
+      ),
+    );
+    await expect(page.locator(".link-field")).toHaveCount(4);
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await expect
@@ -279,6 +313,10 @@ test.describe("IMG image hosting UI", () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "切换深色模式" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.locator("html")).toHaveCSS(
+      "background-color",
+      "rgb(16, 23, 34)",
+    );
     await page.screenshot({ path: ".tmp/IMG-390-dark.png", fullPage: true });
   });
 });
