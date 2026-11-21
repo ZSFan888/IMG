@@ -18,6 +18,7 @@ import {
   ChevronDown,
   History,
   Search,
+  LoaderCircle,
 } from "lucide-react";
 import "./style.css";
 import { uploadDirect } from "./upload.js";
@@ -138,9 +139,10 @@ const bytes = (n) =>
     ? (n / 1024 / 1024).toFixed(1) + " MB"
     : (n / 1024).toFixed(1) + " KB";
 function UploadRow({ item, expanded = false, onRetry, onPreview, onRemove }) {
+  const progress = Math.max(0, Math.min(100, Number(item.progress) || 0));
   return (
     <details
-      className="file-row"
+      className={"file-row file-row--" + item.status}
       open={expanded || item.status !== "done" ? true : undefined}
     >
       <summary className="file-summary">
@@ -170,7 +172,10 @@ function UploadRow({ item, expanded = false, onRetry, onPreview, onRemove }) {
               ) : item.status === "queued" ? (
                 "等待上传"
               ) : (
-                "上传中 " + (item.progress || 0) + "%"
+                <>
+                  <LoaderCircle className="upload-spinner" size={13} />
+                  上传中 {progress}%
+                </>
               )}
             </span>
           </div>
@@ -186,11 +191,19 @@ function UploadRow({ item, expanded = false, onRetry, onPreview, onRemove }) {
             </span>
           </div>
           {item.status === "uploading" ? (
-            <progress
-              max="100"
-              value={item.progress || 0}
+            <div
+              className="upload-progress"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow={progress}
               aria-label={item.name + " 上传进度"}
-            />
+            >
+              <span
+                className="upload-progress-fill"
+                style={{ width: progress + "%" }}
+              />
+            </div>
           ) : item.status === "error" ? (
             <button className="retry" onClick={() => onRetry(item)}>
               <RefreshCw size={13} />
