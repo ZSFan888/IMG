@@ -15,6 +15,7 @@ import {
   Image,
   Check,
   HardDrive,
+  ChevronDown,
 } from "lucide-react";
 import "./style.css";
 import { uploadDirect } from "./upload.js";
@@ -581,85 +582,103 @@ function App() {
           ) : (
             <div className="file-list">
               {items.map((item) => (
-                <article className="file-row" key={item.id}>
-                  <button
-                    className="thumbnail"
-                    aria-label={"预览 " + item.name}
-                    onClick={() => {
-                      setPreview(item);
-                      viewer.current.showModal();
-                    }}
-                  >
-                    <img src={item.local || item.url} alt="" />
-                  </button>
-                  <div className="file-body">
-                    <div className="file-top">
-                      <h3 title={item.name}>{item.name}</h3>
-                      <span className={"file-status " + item.status}>
-                        {item.status === "done" ? (
-                          <>
-                            <Check size={13} />
-                            已完成
-                          </>
-                        ) : item.status === "error" ? (
-                          "上传失败"
-                        ) : item.status === "queued" ? (
-                          "等待上传"
-                        ) : (
-                          "上传中 " + (item.progress || 0) + "%"
-                        )}
-                      </span>
+                <details
+                  className="file-row"
+                  key={item.id}
+                  open={item.status !== "done" ? true : undefined}
+                >
+                  <summary className="file-summary">
+                    <span className="thumbnail">
+                      <img src={item.local || item.url} alt="" />
+                    </span>
+                    <span className="file-name" title={item.name}>
+                      {item.name}
+                    </span>
+                    <ChevronDown
+                      className="file-chevron"
+                      size={17}
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <div className="file-details">
+                    <div className="file-body">
+                      <div className="file-top">
+                        <span className={"file-status " + item.status}>
+                          {item.status === "done" ? (
+                            <>
+                              <Check size={13} />
+                              已完成
+                            </>
+                          ) : item.status === "error" ? (
+                            "上传失败"
+                          ) : item.status === "queued" ? (
+                            "等待上传"
+                          ) : (
+                            "上传中 " + (item.progress || 0) + "%"
+                          )}
+                        </span>
+                      </div>
+                      <div className="file-meta">
+                        {bytes(item.size)}
+                        <span>·</span>
+                        <span>
+                          {item.status === "error"
+                            ? item.error
+                            : item.status === "uploading" && item.progress >= 99
+                              ? "正在写入 Hugging Face…"
+                              : "原图存储"}
+                        </span>
+                      </div>
+                      {item.status === "uploading" ? (
+                        <progress
+                          max="100"
+                          value={item.progress || 0}
+                          aria-label={item.name + " 上传进度"}
+                        />
+                      ) : item.status === "error" ? (
+                        <button
+                          className="retry"
+                          onClick={() => {
+                            queue.current.push(item);
+                            update(item.id, { status: "queued", error: "" });
+                            void drain();
+                          }}
+                        >
+                          <RefreshCw size={13} />
+                          重试上传
+                        </button>
+                      ) : null}
                     </div>
-                    <div className="file-meta">
-                      {bytes(item.size)}
-                      <span>·</span>
-                      <span>
-                        {item.status === "error"
-                          ? item.error
-                          : item.status === "uploading" && item.progress >= 99
-                            ? "正在写入 Hugging Face…"
-                            : "原图存储"}
-                      </span>
-                    </div>
-                    {item.status === "uploading" ? (
-                      <progress
-                        max="100"
-                        value={item.progress || 0}
-                        aria-label={item.name + " 上传进度"}
-                      />
-                    ) : item.status === "error" ? (
-                      <button
-                        className="retry"
-                        onClick={() => {
-                          queue.current.push(item);
-                          update(item.id, { status: "queued", error: "" });
-                          void drain();
-                        }}
-                      >
-                        <RefreshCw size={13} />
-                        重试上传
-                      </button>
-                    ) : null}
+                    <button
+                      className="icon-button"
+                      aria-label={"预览 " + item.name}
+                      onClick={() => {
+                        setPreview(item);
+                        viewer.current.showModal();
+                      }}
+                    >
+                      <Image size={17} />
+                    </button>
+                    <button
+                      className="icon-button remove"
+                      aria-label={
+                        (item.status === "uploading"
+                          ? "取消上传 "
+                          : "移除记录 ") + item.name
+                      }
+                      onClick={() => remove(item)}
+                    >
+                      <X size={17} />
+                    </button>
+                    {item.status === "done" && (
+                      <div className="link-list">
+                        {FORMATS.map((format) => (
+                          <CopyLink key={format} item={item} format={format} />
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <button
-                    className="icon-button remove"
-                    aria-label={
-                      (item.status === "uploading"
-                        ? "取消上传 "
-                        : "移除记录 ") + item.name
-                    }
-                    onClick={() => remove(item)}
-                  >
-                    <X size={17} />
-                  </button>
-                  {item.status === "done" && (
-                    <div className="link-list">
-                      {FORMATS.map((format) => (
-                        <CopyLink key={format} item={item} format={format} />
-                      ))}
-                    </div>
-                  )}
-                </article>
+                </details>
               ))}
             </div>
           )}

@@ -144,6 +144,7 @@ test.describe("IMG image hosting UI", () => {
     });
     const row = page.locator(".file-row").first();
     await expect(row).toContainText("sunrise.png");
+    await row.locator("summary").click();
     const url = "http://127.0.0.1:4173/file/2025/01/02/upload-001.png";
     const expected = {
       URL: url,
@@ -279,9 +280,21 @@ test.describe("IMG image hosting UI", () => {
     await openApp(page);
     const row = page.locator(".file-row").first();
     await expect(row).toContainText("historic.png");
+    await expect(row).not.toHaveAttribute("open");
+    await expect(row.locator(".link-value").first()).toBeHidden();
+    await expect(row.locator(".remove")).toBeHidden();
+    await row.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(row).toHaveAttribute("open");
+    await expect(row.locator(".link-value").first()).toBeVisible();
     await expect(row.locator(".link-value").first()).toHaveText(
       "http://127.0.0.1:4173/file/2024/12/31/old-1.png",
     );
+    await row.getByRole("button", { name: "预览 historic.png" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("button", { name: "关闭预览" }).click();
+    await row.locator("summary").click();
+    await expect(row.locator(".link-value").first()).toBeHidden();
   });
 
   test("has no horizontal overflow at 320, 390 and 1440 pixels", async ({
@@ -303,6 +316,15 @@ test.describe("IMG image hosting UI", () => {
     await expect(page.locator(".link-field")).toHaveCount(4);
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
+      await page.locator(".file-row summary").click();
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () => document.documentElement.scrollWidth <= window.innerWidth,
+          ),
+        )
+        .toBe(true);
+      await page.locator(".file-row summary").click();
       await expect
         .poll(() =>
           page.evaluate(
