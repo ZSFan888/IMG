@@ -1,0 +1,268 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createWorker } from "../worker/index.js";
+const PNG = Uint8Array.from(
+  Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pZ8AAAAASUVORK5CYII=",
+    "base64",
+  ),
+);
+const env = {
+  HF_TOKEN: "hf-secret",
+  HF_REPO: "owner/images",
+  HF_REVISION: "main",
+  UPLOAD_TOKEN: "upload-secret",
+  ASSETS: { fetch: async () => new Response("static") },
+};
+const info = async (bytes = PNG) => ({
+  name: "图片.png",
+  size: bytes.length,
+  sha256: Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString(
+    "hex",
+  ),
+  sample: Buffer.from(bytes.slice(0, 512)).toString("base64"),
+});
+function fixture({
+  mode = "lfs",
+  multipart = false,
+  actualSize = PNG.length,
+  actualBytes = PNG,
+} = {}) {
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    url = String(url);
+    calls.push({ url, init });
+    if (url === "https://huggingface.co/api/datasets/owner/images")
+      return Response.json({ id: "owner/images" });
+    if (url.includes("/preupload/"))
+      return Response.json({ files: [{ uploadMode: mode }] });
+    if (url.endsWith("/objects/batch")) {
+      const body = JSON.parse(init.body),
+        entry = body.objects[0];
+      return Response.json({
+        objects: [
+          {
+            ...entry,
+            actions:
+              body.operation === "download"
+                ? { download: { href: "https://storage.example/object" } }
+                : {
+                    upload: multipart
+                      ? {
+                          href: "https://huggingface.co/api/complete_multipart",
+                          header: {
+                            chunk_size: "40",
+                            1: "https://storage.example/1",
+                            2: "https://storage.example/2",
+                          },
+                        }
+                      : { href: "https://storage.example/put", header: {} },
+                  },
+          },
+        ],
+      });
+    }
+    if (url === "https://storage.example/object")
+      return new Response(actualBytes, {
+        status: 206,
+        headers: {
+          "Content-Range":
+            "bytes 0-" + (actualBytes.length - 1) + "/" + actualSize,
+        },
+      });
+    if (url === "https://huggingface.co/api/complete_multipart")
+      return Response.json({ ok: true });
+    if (url.includes("/commit/")) return Response.json({ commitOid: "abc" });
+    throw Error("Unexpected mock URL: " + url);
+  };
+  const worker = createWorker(fetcher);
+  const call = async (path, body, extra = {}) => {
+    const request = new Request("https://img.example" + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: {
+        Authorization: "Bearer upload-secret",
+        "Content-Type": "application/json",
+        ...extra.headers,
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      ...extra,
+    });
+    const response = await worker.fetch(request, env);
+    return { status: response.status, data: await response.json() };
+  };
+  return { worker, calls, call };
+}
+test("Worker serves assets and safe config and fails closed without upload secret", async () => {
+  const { worker, call } = fixture();
+  assert.deepEqual((await call("/api/config")).data, {
+    configured: true,
+    requiresAuth: true,
+    maxFileSize: 50 * 1024 * 1024,
+    uploadMode: "direct-lfs",
+  });
+  assert.equal(
+    await (await worker.fetch(new Request("https://img.example/"), env)).text(),
+    "static",
+  );
+  const denied = await worker.fetch(
+    new Request("https://img.example/api/upload/prepare", { method: "POST" }),
+    { ...env, UPLOAD_TOKEN: "" },
+  );
+  assert.equal(denied.status, 503);
+  const noAuth = await worker.fetch(
+    new Request("https://img.example/api/upload/prepare", { method: "POST" }),
+    env,
+  );
+  assert.equal(noAuth.status, 401);
+});
+test("Worker issues signed LFS tickets then validates actual object before commit", async () => {
+  const f = fixture(),
+    prepared = await f.call("/api/upload/prepare", await info());
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.data.mode, "lfs");
+  assert.ok(prepared.data.ticket);
+  assert.equal(JSON.stringify(prepared.data).includes("hf-secret"), false);
+  const result = await f.call("/api/upload/commit", {
+    ticket: prepared.data.ticket,
+  });
+  assert.equal(result.status, 201);
+  assert.equal(result.data.name, "图片.png");
+  assert.match(result.data.url, /^\/file\/\d{4}\/\d{2}\/\d{2}\//);
+  const ndjson = f.calls.find((x) => x.url.includes("/commit/")).init.body;
+  assert.equal(JSON.parse(ndjson.split("\n")[1]).key, "lfsFile");
+  const tampered = await f.call("/api/upload/commit", {
+    ticket: prepared.data.ticket + "x",
+  });
+  assert.equal(tampered.status, 401);
+});
+test("Worker rejects over 50MiB, wrong samples, cross-site and oversized JSON without HF calls", async () => {
+  const f = fixture();
+  const valid = await info();
+  assert.equal(
+    (
+      await f.call("/api/upload/prepare", {
+        ...valid,
+        size: 50 * 1024 * 1024 + 1,
+      })
+    ).status,
+    413,
+  );
+  assert.equal(
+    (
+      await f.call("/api/upload/prepare", {
+        ...valid,
+        sample: Buffer.from("fake").toString("base64"),
+      })
+    ).status,
+    400,
+  );
+  const response = await f.worker.fetch(
+    new Request("https://img.example/api/upload/prepare", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer upload-secret",
+        Origin: "https://evil.example",
+      },
+      body: JSON.stringify(valid),
+    }),
+    env,
+  );
+  assert.equal(response.status, 403);
+  assert.equal(
+    (await f.call("/api/upload/prepare", { big: "x".repeat(33000) })).status,
+    413,
+  );
+  assert.equal(f.calls.length, 0);
+});
+test("Worker validates LFS actual bytes and size instead of trusting client claims", async () => {
+  for (const options of [
+    { actualSize: PNG.length + 1 },
+    { actualBytes: new Uint8Array(PNG.length) },
+  ]) {
+    const f = fixture(options),
+      p = await f.call("/api/upload/prepare", await info());
+    const result = await f.call("/api/upload/commit", {
+      ticket: p.data.ticket,
+    });
+    assert.ok([413, 415].includes(result.status));
+    assert.equal(
+      f.calls.some((x) => x.url.includes("/commit/")),
+      false,
+    );
+  }
+});
+test("Worker normal fallback verifies SHA256 and commits bounded base64", async () => {
+  const f = fixture({ mode: "regular" }),
+    p = await f.call("/api/upload/prepare", await info());
+  assert.equal(p.data.mode, "normal");
+  const response = await f.worker.fetch(
+    new Request("https://img.example/api/upload/normal", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer upload-secret",
+        "X-Upload-Ticket": p.data.ticket,
+      },
+      body: PNG,
+    }),
+    env,
+  );
+  assert.equal(response.status, 201);
+  const payload = JSON.parse(
+    f.calls.find((x) => x.url.includes("/commit/")).init.body.split("\n")[1],
+  );
+  assert.equal(payload.key, "file");
+  assert.equal(payload.value.content, Buffer.from(PNG).toString("base64"));
+});
+test("Worker accepts only signed multipart completion target and exact ordered parts", async () => {
+  const f = fixture({ multipart: true }),
+    p = await f.call("/api/upload/prepare", await info());
+  assert.equal(
+    (
+      await f.call("/api/upload/complete", {
+        ticket: p.data.ticket,
+        parts: [{ partNumber: 1, etag: "tag1" }],
+        target: "https://evil.example",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await f.call("/api/upload/complete", {
+        ticket: p.data.ticket,
+        parts: [
+          { partNumber: 1, etag: "tag1" },
+          { partNumber: 2, etag: "tag2" },
+        ],
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    f.calls.at(-1).url,
+    "https://huggingface.co/api/complete_multipart",
+  );
+});
+test("Worker streams private image and strips token on external redirects", async () => {
+  const calls = [];
+  const worker = createWorker(async (url, init) => {
+    calls.push({ url, init });
+    if (calls.length === 1)
+      return new Response(null, {
+        status: 302,
+        headers: { Location: "https://cdn.example/image" },
+      });
+    return new Response(PNG);
+  });
+  const response = await worker.fetch(
+    new Request(
+      "https://img.example/file/2026/11/21/12345678-1234-4234-8234-123456789abc.png",
+    ),
+    env,
+  );
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(calls[0].init.headers.Authorization, "Bearer hf-secret");
+  assert.deepEqual(calls[1].init.headers, {});
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), PNG);
+});

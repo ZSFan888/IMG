@@ -1,0 +1,39 @@
+{
+  "name": "img-hf",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k \"node --watch server/index.js\" \"vite --host 127.0.0.1\"",
+    "build": "vite build",
+    "start": "node server/index.js",
+    "cf:dev": "npm run build && wrangler dev",
+    "cf:deploy": "npm run build && wrangler deploy",
+    "cf:types": "wrangler types",
+    "test": "npm run build && node --test tests/*.test.js",
+    "test:ui": "playwright test",
+    "format": "prettier --write src server worker tests index.html vite.config.js playwright.config.js wrangler.jsonc",
+    "format:check": "prettier --check src server worker tests index.html vite.config.js playwright.config.js wrangler.jsonc"
+  },
+  "dependencies": {
+    "@huggingface/hub": "^2.8.1",
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0",
+    "file-type": "^21.0.0",
+    "lucide-react": "^0.468.0",
+    "multer": "^2.0.2",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.56.1",
+    "@vitejs/plugin-react": "^5.1.1",
+    "concurrently": "^9.2.1",
+    "prettier": "^3.10.1",
+    "vite": "^7.2.2",
+    "wrangler": "^4.166.0"
+  }
+}

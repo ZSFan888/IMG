@@ -1,0 +1,323 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createApp, MAX_FILE_SIZE } from "../server/app.js";
+
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pZ8AAAAASUVORK5CYII=",
+  "base64",
+);
+const baseEnv = {
+  HF_TOKEN: "hf-test-secret",
+  HF_REPO: "owner/images",
+  HF_REVISION: "main",
+  HF_PRIVATE: "true",
+  UPLOAD_TOKEN: "write-secret",
+};
+async function fixture(options = {}) {
+  const tempDir = await mkdtemp(path.join(tmpdir(), "img-hf-test-"));
+  const stored = new Map();
+  const storage = {
+    async upload(entry) {
+      stored.set(entry.path, await readFile(entry.filePath));
+    },
+    async read(filePath) {
+      const body = stored.get(filePath);
+      return body
+        ? new Response(body, { status: 200 })
+        : new Response(null, { status: 404 });
+    },
+  };
+  const app = createApp({
+    env: { ...baseEnv },
+    storage,
+    tempDir,
+    staticDir: false,
+    ...options,
+  });
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = "http://127.0.0.1:" + server.address().port;
+  return {
+    app,
+    storage,
+    stored,
+    tempDir,
+    baseUrl,
+    async close() {
+      await new Promise((resolve) => server.close(resolve));
+      await rm(tempDir, { recursive: true, force: true });
+    },
+  };
+}
+
+async function call(f, route, { method = "GET", headers = {}, body } = {}) {
+  const response = await fetch(f.baseUrl + route, { method, headers, body });
+  const bytes = Buffer.from(await response.arrayBuffer());
+  const contentType = response.headers.get("content-type") || "";
+  return {
+    status: response.status,
+    headers: response.headers,
+    body: contentType.includes("application/json")
+      ? JSON.parse(bytes.toString())
+      : bytes,
+  };
+}
+function multipart(filename, bytes) {
+  const boundary = "test-boundary-123";
+  const head = Buffer.from(
+    "--" +
+      boundary +
+      '\r\nContent-Disposition: form-data; name="file"; filename="' +
+      filename +
+      '"\r\nContent-Type: image/png\r\n\r\n',
+  );
+  const tail = Buffer.from("\r\n--" + boundary + "--\r\n");
+  return {
+    body: Buffer.concat([head, bytes, tail]),
+    contentType: "multipart/form-data; boundary=" + boundary,
+  };
+}
+async function postImage(
+  f,
+  filename = "hello.png",
+  bytes = PNG,
+  auth = true,
+  extraHeaders = {},
+) {
+  const form = multipart(filename, bytes);
+  return call(f, "/api/upload", {
+    method: "POST",
+    headers: {
+      ...(auth ? { Authorization: "Bearer write-secret" } : {}),
+      ...extraHeaders,
+      "Content-Type": form.contentType,
+    },
+    body: form.body,
+  });
+}
+
+test("GET /api/config publishes safe public config only", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const response = await call(f, "/api/config");
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, {
+    configured: true,
+    maxFileSize: MAX_FILE_SIZE,
+    requiresAuth: true,
+  });
+  assert.equal(JSON.stringify(response.body).includes("secret"), false);
+});
+
+test("uploads verified raster bytes and returns relative proxy URL", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const response = await postImage(f, "nice.png");
+  assert.equal(response.status, 201);
+  assert.deepEqual(
+    Object.keys(response.body).sort(),
+    ["createdAt", "id", "name", "path", "size", "type", "url"].sort(),
+  );
+  assert.equal(response.body.name, "nice.png");
+  assert.equal(response.body.size, PNG.length);
+  assert.equal(response.body.type, "image/png");
+  assert.match(
+    response.body.path,
+    /^\d{4}\/\d{2}\/\d{2}\/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.png$/,
+  );
+  assert.equal(response.body.url, "/file/" + response.body.path);
+  assert.equal(
+    f.stored.get(response.body.path).toString("hex"),
+    PNG.toString("hex"),
+  );
+  assert.deepEqual(await readdir(f.tempDir), []);
+});
+
+test("missing/wrong upload token is rejected without storing anything", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const noToken = await postImage(f, "x.png", PNG, false);
+  const wrongToken = await postImage(f, "x.png", PNG, true, {
+    Authorization: "Bearer wrong",
+  });
+  assert.equal(noToken.status, 401);
+  assert.equal(typeof noToken.body.error, "string");
+  assert.equal(wrongToken.status, 401);
+  assert.equal(f.stored.size, 0);
+});
+
+test("rejects non-images, SVG and signature/type spoofing and cleans temp files", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  for (const [filename, bytes] of [
+    ["photo.svg", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>')],
+    ["fake.png", Buffer.from("plain text")],
+  ]) {
+    const response = await postImage(f, filename, bytes);
+    assert.equal(response.status, 415);
+    assert.equal(typeof response.body.error, "string");
+  }
+  assert.equal(f.stored.size, 0);
+  assert.deepEqual(await readdir(f.tempDir), []);
+});
+
+test("accepts a file exactly at the configured byte limit", async (t) => {
+  const f = await fixture({ maxFileSize: PNG.length });
+  t.after(f.close);
+  const response = await postImage(f, "exact.png", PNG);
+  assert.equal(response.status, 201);
+});
+
+test("enforces multer streaming byte limit and cleans rejected partial upload", async (t) => {
+  const f = await fixture({ maxFileSize: 32 });
+  t.after(f.close);
+  const response = await postImage(f, "large.png", Buffer.alloc(33, 0x41));
+  assert.equal(response.status, 413);
+  assert.equal(typeof response.body.error, "string");
+  assert.deepEqual(await readdir(f.tempDir), []);
+});
+
+test("streams private proxy using only generated image path and hides credentials", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const uploaded = await postImage(f);
+  assert.equal(uploaded.status, 201);
+  const proxied = await call(f, uploaded.body.url);
+  assert.equal(proxied.status, 200);
+  assert.equal(proxied.headers.get("content-type"), "image/png");
+  assert.equal(proxied.headers.get("cache-control"), "private, no-store");
+  assert.equal(proxied.headers.get("x-content-type-options"), "nosniff");
+  assert.deepEqual(proxied.body, PNG);
+  assert.equal(
+    (await call(f, "/file/https://example.com/image.png")).status,
+    404,
+  );
+  assert.equal(
+    (await call(f, "/file/2026/01/01/not-a-generated-uuid.png")).status,
+    404,
+  );
+});
+
+test("returns a generic error on provider failure and does not leak provider message", async (t) => {
+  const f = await fixture({
+    storage: {
+      async upload() {
+        throw new Error("private-token-detail");
+      },
+      async read() {
+        throw new Error("private-token-detail");
+      },
+    },
+  });
+  t.after(f.close);
+  const response = await postImage(f);
+  assert.equal(response.status, 502);
+  assert.deepEqual(response.body, { error: "Internal server error" });
+  assert.equal(
+    JSON.stringify(response.body).includes("private-token-detail"),
+    false,
+  );
+  assert.deepEqual(await readdir(f.tempDir), []);
+});
+
+test("rate limits requests by client within the configured window", async (t) => {
+  const f = await fixture({ rateLimit: 2 });
+  t.after(f.close);
+  assert.equal((await postImage(f)).status, 201);
+  assert.equal((await postImage(f)).status, 201);
+  const limited = await postImage(f);
+  assert.equal((await call(f, "/api/config")).status, 200);
+  assert.equal(limited.status, 429);
+  assert.equal(typeof limited.body.error, "string");
+  assert.ok(limited.headers.get("retry-after"));
+});
+
+test("refuses unconfigured storage and exposes no token in config", async (t) => {
+  const tempDir = await mkdtemp(path.join(tmpdir(), "img-hf-test-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+  const app = createApp({ env: {}, storage: {}, tempDir, staticDir: false });
+  const server = createServer(app);
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const baseUrl = "http://127.0.0.1:" + server.address().port;
+  const config = await (async () => {
+    const r = await fetch(baseUrl + "/api/config");
+    return { status: r.status, body: await r.json() };
+  })();
+  assert.equal(config.status, 200);
+  assert.deepEqual(config.body, {
+    configured: false,
+    maxFileSize: MAX_FILE_SIZE,
+    requiresAuth: false,
+  });
+  const form = multipart("x.png", PNG);
+  const rejected = await fetch(baseUrl + "/api/upload", {
+    method: "POST",
+    headers: { "Content-Type": form.contentType },
+    body: form.body,
+  });
+  assert.equal(rejected.status, 503);
+  await new Promise((resolve) => server.close(resolve));
+});
+
+test("accepts exactly 50 MiB and rejects 50 MiB plus one byte", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const exact = Buffer.alloc(MAX_FILE_SIZE);
+  PNG.copy(exact);
+  const accepted = await postImage(f, "exact.png", exact);
+  assert.equal(accepted.status, 201);
+  assert.equal(accepted.body.size, MAX_FILE_SIZE);
+  const oversized = Buffer.alloc(MAX_FILE_SIZE + 1);
+  PNG.copy(oversized);
+  assert.equal((await postImage(f, "large.png", oversized)).status, 413);
+  assert.equal(f.stored.size, 1);
+  assert.deepEqual(await readdir(f.tempDir), []);
+});
+
+test("preserves Chinese UTF-8 names and rejects truncated files", async (t) => {
+  const f = await fixture();
+  t.after(f.close);
+  const accepted = await postImage(f, "我的图片.png");
+  assert.equal(accepted.status, 201);
+  assert.equal(accepted.body.name, "我的图片.png");
+  const rejected = await postImage(f, "broken.png", PNG.subarray(0, 12));
+  assert.equal(rejected.status, 415);
+});
+
+test("local-only mode rejects proxy headers and foreign origins", async (t) => {
+  const f = await fixture({ env: { ...baseEnv, UPLOAD_TOKEN: "" } });
+  t.after(f.close);
+  assert.equal((await postImage(f, "local.png", PNG, false)).status, 201);
+  assert.equal(
+    (
+      await postImage(f, "proxy.png", PNG, false, {
+        "X-Forwarded-For": "127.0.0.1",
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await postImage(f, "origin.png", PNG, false, {
+        Origin: "https://hostile.example",
+      })
+    ).status,
+    403,
+  );
+});
+
+test("production app serves built frontend without exposing env or server source", async (t) => {
+  const f = await fixture({
+    staticDir: path.resolve(import.meta.dirname, "..", "dist"),
+  });
+  t.after(f.close);
+  const html = await call(f, "/");
+  assert.equal(html.status, 200);
+  assert.match(html.body.toString(), /assets\/index-/);
+  assert.equal((await call(f, "/.env")).status, 404);
+  assert.equal((await call(f, "/server/app.js")).status, 404);
+});
