@@ -17,62 +17,29 @@
 
 ## Cloudflare 部署（推荐）
 
-要求 Node.js 22.12+ 和一个 Cloudflare 账号。在终端进入项目并安装依赖：
+**通过 Cloudflare 官方网页部署时，请按 [Cloudflare 仪表盘部署指南](./docs/cloudflare-dashboard.md) 操作。** 指南包括 Hugging Face 准备、D1 创建和绑定、GitHub 私有仓库授权、构建设置、运行时密钥、首次自动建表、试传、自定义域名和故障排查。GitHub 网页可直接编辑部署配置；无需在本机运行 Wrangler。
+
+部署参数：项目类型为 **Workers**，名称 `img-hf`，生产分支 `main`，根目录留空（仓库根目录），构建命令 `npm run build`，部署命令 `npx wrangler deploy`。图片上传使用 Worker 运行时的 `HF_TOKEN`、`UPLOAD_TOKEN` 和 [wrangler.jsonc](./wrangler.jsonc) 中的 `HF_REPO`。访问首页自动初始化已绑定的 D1 表结构，无需手动执行初始迁移。
+
+### Wrangler 命令行（可选）
+
+安装 Node.js 22.12+。先创建 D1 数据库并在 `wrangler.jsonc` 中填入真实绑定信息和 Dataset 仓库名，格式见[部署指南](./docs/cloudflare-dashboard.md#2-创建并绑定-d1)。然后在项目目录运行：
 
 ```powershell
-cd D:\Code\IMG
 npm ci
-```
-
-1. 创建 Cloudflare D1 数据库，将数据库名称和 ID 填入 [wrangler.jsonc](./wrangler.jsonc) 的 `d1_databases` 绑定；准备 Hugging Face Dataset 写入 Token 和仓库，如 `your-name/image-bed`。新仓库可由 Worker 自动创建。
-2. 配置 `HF_REPO`、`HF_REVISION` 和 `HF_PRIVATE`。`HF_PRIVATE` 仅影响自动创建的仓库。首次部署前只需创建数据库：
-
-```powershell
-npx wrangler d1 create img-hf
-```
-
-将 create 命令输出的 `database_id` 填入 `wrangler.jsonc` 的 D1 绑定示例，取消注释后再部署：
-
-```jsonc
-"d1_databases": [
-  { "binding": "DB", "database_name": "img-hf", "database_id": "填入真实数据库 ID" }
-]
-```
-
-部署后首次访问 `/`（首页）、`/index.html`、`/admin` 或 `GET /api/config`，Worker 会自动建立所需表和索引并写入默认设置；直接访问管理 API 也会自动初始化。这里只初始化已绑定数据库的表结构，不会创建 Cloudflare 账号中的 D1 实例，也不会自动创建管理员或生成密钥。重复执行保留已有账号、配置、会话与文件记录；初始化失败返回 503，下次访问会重试。`migrations/0001_admin.sql` 保留作为手动初始化方式。
-3. 先发布 Worker，再设置 Secrets；`secret put` 会更新已发布 Worker（不要写入 wrangler.jsonc、Git、前端变量）：
-
-```powershell
 npx wrangler login
 npm run cf:deploy
-npx wrangler secret put ENCRYPTION_KEY
 npx wrangler secret put HF_TOKEN
+npx wrangler secret put UPLOAD_TOKEN
 ```
 
-`ENCRYPTION_KEY` 是用于保护 D1 中 HF Token 的 32 字节随机密钥，可用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"` 生成。首次打开 `/admin` 设置后台账号、Hugging Face 仓库与 Token、上传口令；HF Token 和上传口令分别加密保存或哈希保存。不要把任何密钥写入 wrangler.jsonc、Git 或前端变量。也可在 Cloudflare Dashboard → Workers & Pages → img-hf → Settings → Variables and Secrets 设置加密 Secret。
-
-本地 Cloudflare runtime 开发使用 `.dev.vars`：
+要在本地运行 Cloudflare Worker，将 [.dev.vars.example](./.dev.vars.example) 复制为 `.dev.vars` 并填写凭据；仓库名等普通变量优先写在 `wrangler.jsonc`，不要保留相互冲突的本地值。启动后访问 Wrangler 显示的地址（通常为 `http://localhost:8787`），本地 D1 同样会自动建表。`npm run dev` 启动的是 Node 备用模式。
 
 ```powershell
 Copy-Item .dev.vars.example .dev.vars
-# 编辑 .dev.vars，填入 ENCRYPTION_KEY
+# 编辑 .dev.vars，填写 HF_TOKEN、UPLOAD_TOKEN 与实际 Dataset 路径
 npm run cf:dev
 ```
-
-访问 Wrangler 显示的本机地址（通常 `http://localhost:8787`）。`npm run dev` 仍启动旧 Node 备用模式，不是 Cloudflare runtime。
-本地同样由首次访问自动建表，无需执行 `d1 migrations apply`。
-
-部署：
-
-```powershell
-npm run cf:deploy
-```
-
-Wrangler 将 `dist/` 和 Worker 一并发布。配置包含每个来源 IP 约 60 次 API 调用 / 60 秒的 [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)；计数为每个 Cloudflare 地点近似限流。图片本体存放在 Hugging Face，后台账号、加密后的存储配置和上传记录保存在 D1；无需 KV 或 R2。
-
-上传流程为浏览器 SHA-256 / 文件样本 → Worker 签发 15 分钟 LFS ticket → 浏览器直接 PUT LFS/S3（或按 Hugging Face 返回值分片）→ Worker 校验 LFS 对象长度 / 样本并提交 `lfsFile` commit → 图片通过 `/file/...` 由 Worker 私库代理。Token 不会发送给浏览器或 LFS 上传目标。**由于 Worker 不代理文件主体，Cloudflare 100 MB 请求体限制不影响 50 MiB 文件上传。**
-
-请在 Cloudflare 的 **Workers & Pages → Create → Worker** 部署本项目；不是仅上传静态文件的 Pages 项目。也可连接 Git 仓库，Root directory 设为 `IMG`（如果仓库本身就是项目目录则留空），Build command 为 `npm run build`，Deploy command 为 `npx wrangler deploy`。仓库不要包含 `.env`、`.dev.vars` 或密钥。
 
 ## 本机 / Node 备用模式
 
@@ -133,7 +100,7 @@ npm start
 
 Node 备用后端用官方 `@huggingface/hub` SDK 完成仓库与 LFS 提交；Cloudflare Worker 使用原生 Fetch 实现 preupload、LFS batch、completion 与 NDJSON commit。Worker 不依赖 Node 文件系统或 Express。图片按 UTC 日期与随机 UUID 命名，避免用户文件名造成路径穿越和重名覆盖。仅 Node 备用模式将文件暂存于操作系统临时目录并在成功或失败后清理；Cloudflare Worker 不在磁盘暂存图片。
 
-**两种运行模式**：Cloudflare Workers 与参考项目一样采用浏览器直传 LFS，可在 basic 与 multipart 动作之间自适应，提交前由 Worker 验证对象总长及前 512 字节；后台使用 D1 保存加密配置、会话和上传元数据。Node 备用模式接收至 50 MiB 的文件并由服务端上传 HF。Node 模式需要可写临时目录；Worker 不使用本地文件系统。对于 HF regular 模式，仅接受不超过 512 KiB 的原始图片并在 Worker 中检查 SHA-256 后提交。
+**两种运行模式**：Cloudflare Workers 采用浏览器直传 LFS，可在 basic 与 multipart 动作之间自适应，提交前由 Worker 验证对象总长及前 512 字节。对于 HF regular 模式，仅接受不超过 512 KiB 的原始图片并在 Worker 中检查 SHA-256 后提交。D1 用于管理 API 的账号、会话、加密配置及文件记录表；当前上传仍使用 Worker 的运行时配置，也不会自动写入 D1 文件记录。Node 备用模式接收至 50 MiB 的文件并由服务端上传 HF，需要可写临时目录；Worker 不使用本地文件系统。
 
 私有 Dataset 不等于私有外链：本服务的图片链接是可公开读取的随机链接，知道链接即可查看。不要上传机密内容。HF 的配额、可用性、服务条款和网络速度仍然适用；不要把个人 Dataset 当作有 SLA 的无限 CDN。
 
@@ -206,7 +173,7 @@ npm run build
 
 ## 故障排查
 
-- **未配置**：检查 `.env` 中的 Token、仓库名，修改后重启。
+- **未配置**：Cloudflare 部署检查[运行时密钥与仓库配置](./docs/cloudflare-dashboard.md#4-配置-worker-运行时密钥)；Node 模式检查 `.env` 中的 Token 和仓库名，修改后重启。
 - **401**：上传设置口令需与服务端 `UPLOAD_TOKEN` 一致。
 - **403 / 本机模式**：远程访问或代理部署需要设置上传口令。
 - **413**：文件超过 50 MiB，或者反向代理的请求体上限过小。
