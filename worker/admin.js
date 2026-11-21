@@ -1,6 +1,7 @@
 import {
   DatabaseError,
   requireDatabase,
+  initializeDatabase,
   requireMasterKey,
   constantTimeEqual,
   hashPassword,
@@ -253,6 +254,7 @@ export async function handleAdmin(request, env) {
     if (!["GET", "POST", "PUT"].includes(method))
       return json({ error: "不支持此请求方法" }, 405);
     if (method !== "GET") sameOrigin(request);
+    await initializeDatabase(env);
     if (path === "/api/admin/session" && method === "GET") {
       const [session, admin] = await Promise.all([
         currentSession(request, db),

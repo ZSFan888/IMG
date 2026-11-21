@@ -5,10 +5,22 @@
   "observability": { "enabled": true },
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
+  // Create a D1 database, then uncomment and fill in its actual ID.
+  // Its tables are initialized automatically on the first homepage visit.
+  // "d1_databases": [
+  //   { "binding": "DB", "database_name": "img-hf", "database_id": "YOUR_DATABASE_ID" }
+  // ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/file/*"],
+    "run_worker_first": [
+      "/",
+      "/index.html",
+      "/admin",
+      "/admin/",
+      "/api/*",
+      "/file/*",
+    ],
   },
   "vars": {
     "HF_REPO": "your-username/image-bed",

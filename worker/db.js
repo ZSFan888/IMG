@@ -1,6 +1,9 @@
 // D1 is the source of truth. No secrets are persisted outside encrypted config tokens.
+import { DATABASE_SCHEMA } from "./schema.js";
+
 const encoder = new TextEncoder();
 const ITERATIONS = 100000;
+const databaseInitializations = new WeakMap();
 export class DatabaseError extends Error {
   constructor(status, message) {
     super(message);
@@ -9,8 +12,30 @@ export class DatabaseError extends Error {
 }
 export function requireDatabase(env) {
   if (!env?.DB?.prepare || !env.DB.batch)
-    throw new DatabaseError(503, "请先绑定 D1 数据库并运行迁移");
+    throw new DatabaseError(503, "请先绑定名为 DB 的 D1 数据库");
   return env.DB;
+}
+export function initializeDatabase(env) {
+  const db = requireDatabase(env);
+  let initialization = databaseInitializations.get(db);
+  if (!initialization) {
+    initialization = Promise.resolve()
+      .then(() => db.batch(DATABASE_SCHEMA.map((sql) => db.prepare(sql))))
+      .then((results) => {
+        if (results.some((result) => !result.success))
+          throw new Error("Schema initialization failed");
+        return db;
+      })
+      .catch(() => {
+        databaseInitializations.delete(db);
+        throw new DatabaseError(
+          503,
+          "数据库初始化失败，请稍后重试并检查 D1 绑定",
+        );
+      });
+    databaseInitializations.set(db, initialization);
+  }
+  return initialization;
 }
 const b64 = (bytes) => btoa(String.fromCharCode(...bytes));
 function unb64(value) {

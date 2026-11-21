@@ -1,5 +1,6 @@
 // Cloudflare Workers entry: D1-backed settings, admin sessions and upload metadata.
 import {
+  initializeDatabase,
   loadConfig,
   recordUpload,
   fileConfig,
@@ -433,6 +434,14 @@ export function createWorker(fetcher = fetch) {
       const url = new URL(request.url),
         c = config(env);
       try {
+        if (
+          env.DB &&
+          ["GET", "HEAD"].includes(request.method) &&
+          ["/", "/index.html", "/admin", "/admin/", "/api/config"].includes(
+            url.pathname,
+          )
+        )
+          await initializeDatabase(env);
         if (url.pathname === "/api/config" && request.method === "GET")
           return json({
             configured: configured(c),

@@ -267,9 +267,8 @@ test("D1 and a valid master key are required; empty databases return empty confi
   const uninitialized = createD1({ migrate: false });
   t.after(() => uninitialized.close());
   const result = await call({ ...e, DB: uninitialized }, "/api/admin/session");
-  assert.equal(result.response.status, 503);
-  assert.match(result.data.error, /数据库/);
-  assert.doesNotMatch(result.data.error, /SQLITE|no such table/);
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.data, { authenticated: false, needsSetup: true });
 });
 
 test("concurrent setup has exactly one winner and wrong setup tokens never create users", async (t) => {

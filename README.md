@@ -13,6 +13,7 @@
 - URL、Markdown、HTML、BBCode 链接；单条 / 全部复制、图片预览。
 - 最近 100 条成功上传记录保存在当前浏览器。移除 / 清空记录不删除远端文件；不是全站图库管理系统。
 - Hugging Face Token 仅在服务端使用。默认新建私有 Dataset，通过本服务公开图片外链，无需向访问者暴露凭据。
+- 首次进入首页时自动初始化已绑定的 D1 表结构，无需手动运行初始迁移；重复访问与并发访问不会重置已有数据。
 
 ## Cloudflare 部署（推荐）
 
@@ -24,14 +25,21 @@ npm ci
 ```
 
 1. 创建 Cloudflare D1 数据库，将数据库名称和 ID 填入 [wrangler.jsonc](./wrangler.jsonc) 的 `d1_databases` 绑定；准备 Hugging Face Dataset 写入 Token 和仓库，如 `your-name/image-bed`。新仓库可由 Worker 自动创建。
-2. 配置 `HF_REPO`、`HF_REVISION` 和 `HF_PRIVATE`。`HF_PRIVATE` 仅影响自动创建的仓库。首次部署前创建数据库并应用 schema：
+2. 配置 `HF_REPO`、`HF_REVISION` 和 `HF_PRIVATE`。`HF_PRIVATE` 仅影响自动创建的仓库。首次部署前只需创建数据库：
 
 ```powershell
 npx wrangler d1 create img-hf
-npx wrangler d1 migrations apply img-hf --remote
 ```
 
-将 create 命令输出的 `database_id` 填入 `wrangler.jsonc` 后再部署。
+将 create 命令输出的 `database_id` 填入 `wrangler.jsonc` 的 D1 绑定示例，取消注释后再部署：
+
+```jsonc
+"d1_databases": [
+  { "binding": "DB", "database_name": "img-hf", "database_id": "填入真实数据库 ID" }
+]
+```
+
+部署后首次访问 `/`（首页）、`/index.html`、`/admin` 或 `GET /api/config`，Worker 会自动建立所需表和索引并写入默认设置；直接访问管理 API 也会自动初始化。这里只初始化已绑定数据库的表结构，不会创建 Cloudflare 账号中的 D1 实例，也不会自动创建管理员或生成密钥。重复执行保留已有账号、配置、会话与文件记录；初始化失败返回 503，下次访问会重试。`migrations/0001_admin.sql` 保留作为手动初始化方式。
 3. 先发布 Worker，再设置 Secrets；`secret put` 会更新已发布 Worker（不要写入 wrangler.jsonc、Git、前端变量）：
 
 ```powershell
@@ -48,11 +56,11 @@ npx wrangler secret put HF_TOKEN
 ```powershell
 Copy-Item .dev.vars.example .dev.vars
 # 编辑 .dev.vars，填入 ENCRYPTION_KEY
-npx wrangler d1 migrations apply img-hf --local
 npm run cf:dev
 ```
 
 访问 Wrangler 显示的本机地址（通常 `http://localhost:8787`）。`npm run dev` 仍启动旧 Node 备用模式，不是 Cloudflare runtime。
+本地同样由首次访问自动建表，无需执行 `d1 migrations apply`。
 
 部署：
 

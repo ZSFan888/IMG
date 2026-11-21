@@ -1,4 +1,5 @@
--- Apply with: wrangler d1 migrations apply <database> --remote
+-- Tables are also initialized automatically on the first homepage visit.
+-- Optional manual initialization: wrangler d1 migrations apply <database> --remote
 -- The AES-GCM master key is a Worker secret, never a database value.
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS storage_configs (
