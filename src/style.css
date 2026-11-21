@@ -313,11 +313,21 @@ i {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.results {
-  margin-top: 24px;
-  border-radius: 12px;
-  border: 1px solid var(--line);
+.history-dialog {
+  width: min(820px, calc(100% - 32px));
+  padding: 0;
+}
+.history-dialog .section-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: var(--surface);
+}
+.history-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
 }
 .section-heading {
   display: flex;
@@ -816,7 +826,7 @@ dialog::backdrop {
   .site-stats,
   .site-stats dd,
   .primary,
-  .results,
+  .history-dialog,
   .section-heading,
   .clear-history,
   .file-row,

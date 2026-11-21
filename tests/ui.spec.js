@@ -144,6 +144,7 @@ test.describe("IMG image hosting UI", () => {
     });
     const row = page.locator(".file-row").first();
     await expect(row).toContainText("sunrise.png");
+    await page.getByRole("button", { name: "历史记录", exact: true }).click();
     await row.locator("summary").click();
     const url = "http://127.0.0.1:4173/file/2025/01/02/upload-001.png";
     const expected = {
@@ -230,6 +231,7 @@ test.describe("IMG image hosting UI", () => {
     });
     const row = page.locator(".file-row").first();
     await expect(row).toContainText("上传失败");
+    await page.getByRole("button", { name: "历史记录", exact: true }).click();
     await row.getByRole("button", { name: "重试上传" }).click();
     await expect(row.locator(".link-field")).toHaveCount(4);
     expect(attempts).toBe(2);
@@ -280,6 +282,11 @@ test.describe("IMG image hosting UI", () => {
     await openApp(page);
     const row = page.locator(".file-row").first();
     await expect(row).toContainText("historic.png");
+    const historyDialog = page.getByRole("dialog", { name: /历史记录/ });
+    await expect(page.locator("main .file-row")).toHaveCount(0);
+    await expect(row).toBeHidden();
+    await page.getByRole("button", { name: "历史记录", exact: true }).click();
+    await expect(historyDialog).toBeVisible();
     await expect(row).not.toHaveAttribute("open");
     await expect(row.locator(".link-value").first()).toBeHidden();
     await expect(row.locator(".remove")).toBeHidden();
@@ -291,10 +298,19 @@ test.describe("IMG image hosting UI", () => {
       "http://127.0.0.1:4173/file/2024/12/31/old-1.png",
     );
     await row.getByRole("button", { name: "预览 historic.png" }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "图片预览" })).toBeVisible();
     await page.getByRole("button", { name: "关闭预览" }).click();
     await row.locator("summary").click();
     await expect(row.locator(".link-value").first()).toBeHidden();
+    await page.getByRole("button", { name: "关闭历史记录" }).click();
+    await expect(historyDialog).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "历史记录", exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(historyDialog).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(historyDialog).toBeHidden();
   });
 
   test("has no horizontal overflow at 320, 390 and 1440 pixels", async ({
@@ -314,13 +330,17 @@ test.describe("IMG image hosting UI", () => {
       ),
     );
     await expect(page.locator(".link-field")).toHaveCount(4);
+    await page.getByRole("button", { name: "历史记录", exact: true }).click();
     for (const width of [320, 390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       await page.locator(".file-row summary").click();
       await expect
         .poll(() =>
           page.evaluate(
-            () => document.documentElement.scrollWidth <= window.innerWidth,
+            () =>
+              document.documentElement.scrollWidth <= window.innerWidth &&
+              document.querySelector(".history-dialog").scrollWidth <=
+                document.querySelector(".history-dialog").clientWidth,
           ),
         )
         .toBe(true);
@@ -328,7 +348,10 @@ test.describe("IMG image hosting UI", () => {
       await expect
         .poll(() =>
           page.evaluate(
-            () => document.documentElement.scrollWidth <= window.innerWidth,
+            () =>
+              document.documentElement.scrollWidth <= window.innerWidth &&
+              document.querySelector(".history-dialog").scrollWidth <=
+                document.querySelector(".history-dialog").clientWidth,
           ),
         )
         .toBe(true);

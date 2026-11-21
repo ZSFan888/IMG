@@ -16,6 +16,7 @@ import {
   Check,
   HardDrive,
   ChevronDown,
+  History,
 } from "lucide-react";
 import "./style.css";
 import { uploadDirect } from "./upload.js";
@@ -153,6 +154,7 @@ function App() {
     [preview, setPreview] = useState(null);
   const input = useRef(),
     viewer = useRef(),
+    historyDialog = useRef(),
     statsRequest = useRef(),
     requests = useRef(new Map()),
     queue = useRef([]),
@@ -416,6 +418,16 @@ function App() {
           <span className="header-note">每一张图片，都值得被分享。</span>
           <button
             className="icon-button"
+            aria-label="历史记录"
+            title="历史记录"
+            aria-haspopup="dialog"
+            aria-controls="upload-history"
+            onClick={() => historyDialog.current.showModal()}
+          >
+            <History size={19} />
+          </button>
+          <button
+            className="icon-button"
             onClick={toggleTheme}
             aria-label={theme === "light" ? "切换深色模式" : "切换浅色模式"}
           >
@@ -552,143 +564,6 @@ function App() {
             </>
           )}
         </div>
-        <section className="results" aria-labelledby="results-title">
-          <div className="section-heading">
-            <div>
-              <h2 id="results-title">
-                上传记录 <span>{items.length.toString().padStart(2, "0")}</span>
-              </h2>
-              <p>记录仅保存在当前浏览器，清空记录不会删除云端图片。</p>
-            </div>
-            <button
-              className="clear-history"
-              aria-label="清空本地上传记录"
-              disabled={active || !items.length}
-              onClick={() => {
-                urls.current.forEach((url) => URL.revokeObjectURL(url));
-                urls.current.clear();
-                setItems([]);
-              }}
-            >
-              清空记录
-            </button>
-          </div>
-          {!items.length ? (
-            <div className="empty">
-              <Image size={24} strokeWidth={1.5} aria-hidden="true" />
-              <p>还没有上传图片</p>
-              <span>从第一张图片开始，分享你的精彩。</span>
-            </div>
-          ) : (
-            <div className="file-list">
-              {items.map((item) => (
-                <details
-                  className="file-row"
-                  key={item.id}
-                  open={item.status !== "done" ? true : undefined}
-                >
-                  <summary className="file-summary">
-                    <span className="thumbnail">
-                      <img src={item.local || item.url} alt="" />
-                    </span>
-                    <span className="file-name" title={item.name}>
-                      {item.name}
-                    </span>
-                    <ChevronDown
-                      className="file-chevron"
-                      size={17}
-                      aria-hidden="true"
-                    />
-                  </summary>
-                  <div className="file-details">
-                    <div className="file-body">
-                      <div className="file-top">
-                        <span className={"file-status " + item.status}>
-                          {item.status === "done" ? (
-                            <>
-                              <Check size={13} />
-                              已完成
-                            </>
-                          ) : item.status === "error" ? (
-                            "上传失败"
-                          ) : item.status === "queued" ? (
-                            "等待上传"
-                          ) : (
-                            "上传中 " + (item.progress || 0) + "%"
-                          )}
-                        </span>
-                      </div>
-                      <div className="file-meta">
-                        {bytes(item.size)}
-                        <span>·</span>
-                        <span>
-                          {item.status === "error"
-                            ? item.error
-                            : item.status === "uploading" && item.progress >= 99
-                              ? "正在写入 Hugging Face…"
-                              : "原图存储"}
-                        </span>
-                      </div>
-                      {item.status === "uploading" ? (
-                        <progress
-                          max="100"
-                          value={item.progress || 0}
-                          aria-label={item.name + " 上传进度"}
-                        />
-                      ) : item.status === "error" ? (
-                        <button
-                          className="retry"
-                          onClick={() => {
-                            queue.current.push(item);
-                            update(item.id, { status: "queued", error: "" });
-                            void drain();
-                          }}
-                        >
-                          <RefreshCw size={13} />
-                          重试上传
-                        </button>
-                      ) : null}
-                    </div>
-                    <button
-                      className="icon-button"
-                      aria-label={"预览 " + item.name}
-                      onClick={() => {
-                        setPreview(item);
-                        viewer.current.showModal();
-                      }}
-                    >
-                      <Image size={17} />
-                    </button>
-                    <button
-                      className="icon-button remove"
-                      aria-label={
-                        (item.status === "uploading"
-                          ? "取消上传 "
-                          : "移除记录 ") + item.name
-                      }
-                      onClick={() => remove(item)}
-                    >
-                      <X size={17} />
-                    </button>
-                    {item.status === "done" && (
-                      <div className="link-list">
-                        {FORMATS.map((format) => (
-                          <CopyLink key={format} item={item} format={format} />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </details>
-              ))}
-            </div>
-          )}
-          <div className="result-bottom">
-            <HardDrive size={14} aria-hidden="true" />
-            {items.filter((item) => item.status === "done").length} 张已完成
-            {active &&
-              ` · ${items.filter((item) => ["queued", "uploading"].includes(item.status)).length} 张处理中`}
-          </div>
-        </section>
         <div className="policy">
           <ShieldCheck size={15} aria-hidden="true" />
           <p>
@@ -709,6 +584,157 @@ function App() {
           50 MB / FILE
         </span>
       </footer>
+      <dialog
+        ref={historyDialog}
+        id="upload-history"
+        className="history-dialog"
+        aria-labelledby="results-title"
+      >
+        <div className="section-heading">
+          <div>
+            <h2 id="results-title">
+              历史记录 <span>{items.length.toString().padStart(2, "0")}</span>
+            </h2>
+            <p>记录仅保存在当前浏览器，清空记录不会删除云端图片。</p>
+          </div>
+          <div className="history-actions">
+            <button
+              className="clear-history"
+              aria-label="清空本地上传记录"
+              disabled={active || !items.length}
+              onClick={() => {
+                urls.current.forEach((url) => URL.revokeObjectURL(url));
+                urls.current.clear();
+                setItems([]);
+              }}
+            >
+              清空记录
+            </button>
+            <button
+              className="icon-button"
+              aria-label="关闭历史记录"
+              onClick={() => historyDialog.current.close()}
+            >
+              <X size={20} />
+            </button>
+          </div>
+        </div>
+        {!items.length ? (
+          <div className="empty">
+            <Image size={24} strokeWidth={1.5} aria-hidden="true" />
+            <p>还没有上传图片</p>
+            <span>从第一张图片开始，分享你的精彩。</span>
+          </div>
+        ) : (
+          <div className="file-list">
+            {items.map((item) => (
+              <details
+                className="file-row"
+                key={item.id}
+                open={item.status !== "done" ? true : undefined}
+              >
+                <summary className="file-summary">
+                  <span className="thumbnail">
+                    <img src={item.local || item.url} alt="" />
+                  </span>
+                  <span className="file-name" title={item.name}>
+                    {item.name}
+                  </span>
+                  <ChevronDown
+                    className="file-chevron"
+                    size={17}
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="file-details">
+                  <div className="file-body">
+                    <div className="file-top">
+                      <span className={"file-status " + item.status}>
+                        {item.status === "done" ? (
+                          <>
+                            <Check size={13} />
+                            已完成
+                          </>
+                        ) : item.status === "error" ? (
+                          "上传失败"
+                        ) : item.status === "queued" ? (
+                          "等待上传"
+                        ) : (
+                          "上传中 " + (item.progress || 0) + "%"
+                        )}
+                      </span>
+                    </div>
+                    <div className="file-meta">
+                      {bytes(item.size)}
+                      <span>·</span>
+                      <span>
+                        {item.status === "error"
+                          ? item.error
+                          : item.status === "uploading" && item.progress >= 99
+                            ? "正在写入 Hugging Face…"
+                            : "原图存储"}
+                      </span>
+                    </div>
+                    {item.status === "uploading" ? (
+                      <progress
+                        max="100"
+                        value={item.progress || 0}
+                        aria-label={item.name + " 上传进度"}
+                      />
+                    ) : item.status === "error" ? (
+                      <button
+                        className="retry"
+                        onClick={() => {
+                          queue.current.push(item);
+                          update(item.id, { status: "queued", error: "" });
+                          void drain();
+                        }}
+                      >
+                        <RefreshCw size={13} />
+                        重试上传
+                      </button>
+                    ) : null}
+                  </div>
+                  <button
+                    className="icon-button"
+                    aria-label={"预览 " + item.name}
+                    onClick={() => {
+                      setPreview(item);
+                      viewer.current.showModal();
+                    }}
+                  >
+                    <Image size={17} />
+                  </button>
+                  <button
+                    className="icon-button remove"
+                    aria-label={
+                      (item.status === "uploading"
+                        ? "取消上传 "
+                        : "移除记录 ") + item.name
+                    }
+                    onClick={() => remove(item)}
+                  >
+                    <X size={17} />
+                  </button>
+                  {item.status === "done" && (
+                    <div className="link-list">
+                      {FORMATS.map((format) => (
+                        <CopyLink key={format} item={item} format={format} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </details>
+            ))}
+          </div>
+        )}
+        <div className="result-bottom">
+          <HardDrive size={14} aria-hidden="true" />
+          {items.filter((item) => item.status === "done").length} 张已完成
+          {active &&
+            ` · ${items.filter((item) => ["queued", "uploading"].includes(item.status)).length} 张处理中`}
+        </div>
+      </dialog>
       <dialog
         ref={viewer}
         className="viewer"
