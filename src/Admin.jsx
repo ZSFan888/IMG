@@ -7,7 +7,6 @@ import {
   ExternalLink,
   FileImage,
   HardDrive,
-  Image,
   LogOut,
   RefreshCw,
   Save,
@@ -45,7 +44,10 @@ function Field({ id, label, hint, errorId, ...props }) {
       <input
         id={id}
         name={id}
-        aria-describedby={[hint ? id + "-hint" : "", errorId].filter(Boolean).join(" ") || undefined}
+        aria-describedby={
+          [hint ? id + "-hint" : "", errorId].filter(Boolean).join(" ") ||
+          undefined
+        }
         {...props}
       />
       {hint && (
@@ -181,7 +183,13 @@ export default function Admin() {
       (session.needsSetup && !auth.setupToken)
     ) {
       setAuthError("请填写所有必填字段。");
-      setInvalidField(session.needsSetup && !auth.setupToken ? "setupToken" : !auth.username.trim() ? "username" : "password");
+      setInvalidField(
+        session.needsSetup && !auth.setupToken
+          ? "setupToken"
+          : !auth.username.trim()
+            ? "username"
+            : "password",
+      );
       event.currentTarget.querySelector("input:invalid")?.focus();
       return;
     }
@@ -267,9 +275,13 @@ export default function Admin() {
       </a>
       <div className="admin-topbar">
         <a className="admin-brand" href="/" aria-label="IMG 图床首页">
-          <span>
-            <Image size={21} aria-hidden="true" />
-          </span>
+          <img
+            className="admin-brand-mark"
+            src="/img-logo.svg"
+            width="36"
+            height="36"
+            alt=""
+          />
           IMG <small>管理控制台</small>
         </a>
         <a className="admin-home" href="/">
@@ -331,7 +343,11 @@ export default function Admin() {
                   autoComplete="off"
                   required
                   aria-invalid={invalidField === "setupToken"}
-                  errorId={invalidField === "setupToken" ? "admin-auth-error" : undefined}
+                  errorId={
+                    invalidField === "setupToken"
+                      ? "admin-auth-error"
+                      : undefined
+                  }
                   value={auth.setupToken}
                   onChange={setAuthField("setupToken")}
                   hint="使用 Cloudflare Secret ADMIN_SETUP_TOKEN 的值；仅用于首次初始化。"
@@ -344,7 +360,9 @@ export default function Admin() {
                 autoComplete="username"
                 required
                 aria-invalid={invalidField === "username"}
-                errorId={invalidField === "username" ? "admin-auth-error" : undefined}
+                errorId={
+                  invalidField === "username" ? "admin-auth-error" : undefined
+                }
                 value={auth.username}
                 onChange={setAuthField("username")}
               />
@@ -361,7 +379,9 @@ export default function Admin() {
                   setup ? "至少 12 个字符，请使用独立的强密码。" : undefined
                 }
                 aria-invalid={invalidField === "password"}
-                errorId={invalidField === "password" ? "admin-auth-error" : undefined}
+                errorId={
+                  invalidField === "password" ? "admin-auth-error" : undefined
+                }
               />
               {authError && (
                 <p id="admin-auth-error" className="admin-error" role="alert">

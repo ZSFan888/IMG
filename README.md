@@ -1,3 +1,5 @@
+![IMG 图床标志](./public/img-logo.svg)
+
 # IMG · Cloudflare + Hugging Face 图床
 
 > 主部署目标是 **Cloudflare Workers + Static Assets**；Node 服务仅保留为本地开发 / 自托管备用方案。Workers 使用浏览器直传 Hugging Face LFS，Worker 不接收 50 MiB 图片主体。

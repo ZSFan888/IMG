@@ -6,7 +6,6 @@ import {
   Moon,
   Sun,
   X,
-  Image,
   RefreshCw,
   AlertCircle,
 } from "lucide-react";
@@ -393,9 +392,13 @@ function App() {
       </a>
       <header>
         <a className="brand" href="/" aria-label="IMG 图床首页">
-          <span className="brand-mark">
-            <Image size={24} />
-          </span>
+          <img
+            className="brand-mark"
+            src="/img-logo.svg"
+            width="39"
+            height="39"
+            alt=""
+          />
           <span>
             IMG<span className="brand-divider">/</span>
             <span className="brand-name">图床</span>

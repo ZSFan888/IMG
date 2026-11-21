@@ -88,14 +88,9 @@
   font-size: 21px;
   font-weight: 750;
 }
-.admin-brand > span {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--admin-blue);
-  color: #fff;
+.admin-brand-mark {
+  display: block;
+  flex-shrink: 0;
 }
 .admin-brand small {
   margin-inline-start: 6px;
