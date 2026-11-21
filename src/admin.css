@@ -369,6 +369,33 @@
   overflow-x: auto;
   overscroll-behavior: contain;
 }
+.admin-file-filters {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 0 22px 16px;
+}
+.admin-file-filters label {
+  display: grid;
+  gap: 5px;
+  min-width: 180px;
+  color: var(--admin-muted);
+  font-size: 12px;
+}
+.admin-file-filters input,
+.admin-file-filters select {
+  min-height: 38px;
+  border: 1px solid var(--admin-line);
+  border-radius: 7px;
+  padding: 0 10px;
+  background: var(--admin-surface);
+  color: var(--admin-text);
+  font: inherit;
+}
+.admin-filter-reset {
+  min-height: 38px;
+}
 .admin-table {
   width: 100%;
   min-width: 720px;
@@ -520,6 +547,9 @@
   }
   .admin-settings-form {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-file-filters {
+    padding-inline: 16px;
   }
   .admin-section-heading {
     align-items: flex-start;

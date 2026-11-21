@@ -478,10 +478,7 @@ test("encrypted credentials use fresh IVs and archived repository config serves 
     configs: encryptedRows,
     settings: e.DB.raw.prepare("SELECT * FROM site_settings").get(),
   });
-  assert.doesNotMatch(
-    serialized,
-    /hf-sensitive-token/,
-  );
+  assert.doesNotMatch(serialized, /hf-sensitive-token/);
   const changed = {
     ...settingsBody,
     repo: "other-owner/new-repository",
@@ -609,6 +606,8 @@ test("settings and pagination validation fail without changing current config", 
     "pageSize=101",
     "pageSize=0",
     "page=9007199254740993",
+    "type=unknown",
+    "q=" + "x".repeat(101),
   ])
     assert.equal(
       (await call(e, "/api/admin/files?" + query, { cookie })).response.status,
@@ -639,4 +638,67 @@ test("settings and pagination validation fail without changing current config", 
     response.response.headers.get("x-content-type-options"),
     "nosniff",
   );
+});
+
+test("admin file listing supports safe filename search and type filters", async (t) => {
+  const e = env();
+  t.after(() => e.DB.close());
+  const cookie = await signedIn(e);
+  await call(e, "/api/admin/settings", {
+    method: "PUT",
+    cookie,
+    body: settingsBody,
+  });
+  const config = await loadConfig(e);
+  for (const upload of [
+    {
+      id: "img-1",
+      path: "2026/01/01/img.png",
+      name: "Sunrise.PNG",
+      size: 3,
+      type: "image/png",
+    },
+    {
+      id: "doc-1",
+      path: "2026/01/02/notes.txt",
+      name: "sunrise-notes.txt",
+      size: 4,
+      type: "text/plain",
+    },
+    {
+      id: "img-2",
+      path: "2026/01/03/other.png",
+      name: "other.png",
+      size: 5,
+      type: "image/png",
+    },
+  ])
+    await recordUpload(e, {
+      ...upload,
+      configId: config.id,
+      uploadIp: "127.0.0.1",
+    });
+  let result = await call(
+    e,
+    "/api/admin/files?page=1&pageSize=20&q=%20SUNRISE%20",
+    { cookie },
+  );
+  assert.equal(result.response.status, 200);
+  assert.deepEqual(result.data.files.map((file) => file.id).sort(), [
+    "doc-1",
+    "img-1",
+  ]);
+  result = await call(
+    e,
+    "/api/admin/files?page=1&pageSize=20&q=sunrise&type=files",
+    { cookie },
+  );
+  assert.deepEqual(
+    result.data.files.map((file) => file.id),
+    ["doc-1"],
+  );
+  result = await call(e, "/api/admin/files?page=1&pageSize=20&type=images", {
+    cookie,
+  });
+  assert.equal(result.data.total, 2);
 });

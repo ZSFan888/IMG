@@ -73,6 +73,8 @@ export default function Admin() {
   const [secrets, setSecrets] = useState({ token: "" });
   const [stats, setStats] = useState(null);
   const [records, setRecords] = useState({ files: [], total: 0, page: 1 });
+  const [fileQuery, setFileQuery] = useState("");
+  const [fileType, setFileType] = useState("all");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
@@ -142,13 +144,21 @@ export default function Admin() {
     heading.current?.focus();
   }, [session?.authenticated, session?.needsSetup]);
   const load = useCallback(
-    async (page = 1, includeSettings = false) => {
+    async (page = 1, includeSettings = false, query = "", type = "all") => {
       const current = generation.current;
       setLoading(true);
       setError("");
       try {
         const [nextRecords, nextStats, nextSettings] = await Promise.all([
-          api("files?page=" + page + "&pageSize=" + PAGE_SIZE),
+          api(
+            "files?" +
+              new URLSearchParams({
+                page: String(page),
+                pageSize: String(PAGE_SIZE),
+                ...(query.trim() ? { q: query.trim() } : {}),
+                ...(type !== "all" ? { type } : {}),
+              }),
+          ),
           api("stats"),
           includeSettings ? api("settings") : Promise.resolve(null),
         ]);
@@ -172,6 +182,11 @@ export default function Admin() {
   useEffect(() => {
     if (session?.authenticated) load(1, true);
   }, [session?.authenticated, load]);
+  useEffect(() => {
+    if (!session?.authenticated) return;
+    const timer = setTimeout(() => load(1, false, fileQuery, fileType), 250);
+    return () => clearTimeout(timer);
+  }, [fileQuery, fileType]);
   async function submitAuth(event) {
     event.preventDefault();
     setAuthError("");
@@ -537,12 +552,49 @@ export default function Admin() {
                 </div>
                 <button
                   className="admin-button admin-secondary"
-                  onClick={() => load(records.page, !settings)}
+                  onClick={() =>
+                    load(records.page, !settings, fileQuery, fileType)
+                  }
                   disabled={loading || saving}
                 >
                   <RefreshCw size={15} aria-hidden="true" />
                   {loading ? "加载中…" : "刷新"}
                 </button>
+              </div>
+              <div className="admin-file-filters" aria-label="筛选文件记录">
+                <label>
+                  <span>搜索文件名</span>
+                  <input
+                    type="search"
+                    aria-label="搜索文件名"
+                    placeholder="输入文件名"
+                    value={fileQuery}
+                    onChange={(event) => setFileQuery(event.target.value)}
+                  />
+                </label>
+                <label>
+                  <span>文件类型</span>
+                  <select
+                    aria-label="文件类型筛选"
+                    value={fileType}
+                    onChange={(event) => setFileType(event.target.value)}
+                  >
+                    <option value="all">全部文件</option>
+                    <option value="images">图片</option>
+                    <option value="files">其他文件</option>
+                  </select>
+                </label>
+                {(fileQuery || fileType !== "all") && (
+                  <button
+                    className="admin-button admin-secondary admin-filter-reset"
+                    onClick={() => {
+                      setFileQuery("");
+                      setFileType("all");
+                    }}
+                  >
+                    重置筛选
+                  </button>
+                )}
               </div>
               <div
                 className="admin-table-scroll"
@@ -626,7 +678,9 @@ export default function Admin() {
                     className="admin-button admin-secondary"
                     aria-label="上一页"
                     disabled={loading || records.page <= 1}
-                    onClick={() => load(records.page - 1)}
+                    onClick={() =>
+                      load(records.page - 1, false, fileQuery, fileType)
+                    }
                   >
                     <ChevronLeft size={16} aria-hidden="true" />
                     上一页
@@ -637,7 +691,9 @@ export default function Admin() {
                     disabled={
                       loading || records.page * PAGE_SIZE >= records.total
                     }
-                    onClick={() => load(records.page + 1)}
+                    onClick={() =>
+                      load(records.page + 1, false, fileQuery, fileType)
+                    }
                   >
                     下一页
                     <ChevronRight size={16} aria-hidden="true" />

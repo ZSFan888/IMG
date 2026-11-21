@@ -22,6 +22,7 @@ import {
 import "./style.css";
 import { uploadDirect } from "./upload.js";
 import { uploadErrorMessage } from "./upload-errors.js";
+import Admin from "./Admin.jsx";
 const MAX = 50 * 1024 * 1024;
 const FORMATS = ["URL", "Markdown", "HTML", "BBCode"];
 const isImage = (item) =>
@@ -930,4 +931,10 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  location.pathname === "/admin" || location.pathname === "/admin/" ? (
+    <Admin />
+  ) : (
+    <App />
+  ),
+);

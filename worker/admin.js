@@ -318,13 +318,34 @@ export async function handleAdmin(request, env) {
     if (path === "/api/admin/files" && method === "GET") {
       const page = pageNumber(url, "page", 1, 1000000),
         pageSize = pageNumber(url, "pageSize", 20, 100);
+      const query = url.searchParams.get("q") || "";
+      if (query.length > 100) fail(400, "搜索关键词过长");
+      const type = url.searchParams.get("type") || "all";
+      if (!["all", "images", "files"].includes(type))
+        fail(400, "文件类型筛选无效");
+      const conditions = [],
+        bindings = [];
+      if (query.trim()) {
+        conditions.push("instr(lower(name), lower(?)) > 0");
+        bindings.push(query.trim());
+      }
+      if (type === "images") conditions.push("type LIKE 'image/%'");
+      if (type === "files") conditions.push("type NOT LIKE 'image/%'");
+      const where = conditions.length
+        ? " WHERE " + conditions.join(" AND ")
+        : "";
+      const listBindings = [...bindings, pageSize, (page - 1) * pageSize];
       const [rows, count] = await db.batch([
         db
           .prepare(
-            "SELECT id, name, size, type, path, created_at AS createdAt, upload_ip AS uploadIp FROM files ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+            "SELECT id, name, size, type, path, created_at AS createdAt, upload_ip AS uploadIp FROM files" +
+              where +
+              " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
           )
-          .bind(pageSize, (page - 1) * pageSize),
-        db.prepare("SELECT COUNT(*) AS total FROM files"),
+          .bind(...listBindings),
+        db
+          .prepare("SELECT COUNT(*) AS total FROM files" + where)
+          .bind(...bindings),
       ]);
       return json({
         files: rows.results.map((row) => ({

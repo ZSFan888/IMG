@@ -50,7 +50,19 @@ async function mockAdmin(page, options = {}) {
       return route.fulfill({ json: initialSettings });
     if (endpoint === "stats")
       return route.fulfill({ json: { totalFiles: 1, totalBytes: 2048 } });
-    if (endpoint === "files") return route.fulfill({ json: rows });
+    if (endpoint === "files") {
+      const query = url.searchParams.get("q")?.toLowerCase() || "";
+      const type = url.searchParams.get("type") || "all";
+      const files = rows.files.filter(
+        (file) =>
+          file.name.toLowerCase().includes(query) &&
+          (type === "all" ||
+            (type === "images"
+              ? file.type.startsWith("image/")
+              : !file.type.startsWith("image/"))),
+      );
+      return route.fulfill({ json: { ...rows, files, total: files.length } });
+    }
     return route.fulfill({ json: {} });
   });
 }
@@ -98,5 +110,21 @@ test.describe("admin dashboard", () => {
     expect(await page.evaluate(() => Object.keys(localStorage))).not.toContain(
       "admin-password",
     );
+  });
+
+  test("filters file records from the admin dashboard", async ({ page }) => {
+    await mockAdmin(page, { authenticated: true });
+    await page.goto("/admin");
+    await expect(page.getByText("sunrise.png")).toBeVisible();
+    await page.getByLabel("搜索文件名").fill("missing");
+    await expect(
+      page.getByText("暂无文件记录，上传后的文件将在这里显示。"),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "重置筛选" }).click();
+    await expect(page.getByText("sunrise.png")).toBeVisible();
+    await page.getByLabel("文件类型筛选").selectOption("files");
+    await expect(
+      page.getByText("暂无文件记录，上传后的文件将在这里显示。"),
+    ).toBeVisible();
   });
 });
