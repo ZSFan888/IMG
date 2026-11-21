@@ -568,7 +568,7 @@ test("encrypted credentials use fresh IVs and archived repository config serves 
         size: 42,
         type: upload.type,
         path: upload.path,
-        url: "http://localhost/file/" + upload.path,
+        url: "/file/" + upload.path,
         createdAt: upload.createdAt,
         uploadIp: upload.uploadIp,
       },

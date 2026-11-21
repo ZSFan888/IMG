@@ -397,10 +397,7 @@ export async function handleAdmin(request, env) {
       return json({
         files: rows.results.map((row) => ({
           ...row,
-          url:
-            url.origin +
-            "/file/" +
-            row.path.split("/").map(encodeURIComponent).join("/"),
+          url: "/file/" + row.path.split("/").map(encodeURIComponent).join("/"),
         })),
         total: Number(count.results[0].total),
         page,

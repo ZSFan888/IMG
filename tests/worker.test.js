@@ -74,6 +74,12 @@ function fixture({
     if (url === "https://huggingface.co/api/complete_multipart")
       return Response.json({ ok: true });
     if (url.includes("/commit/")) return Response.json({ commitOid: "abc" });
+    if (
+      url.startsWith(
+        "https://huggingface.co/datasets/owner/images/resolve/main/",
+      )
+    )
+      return new Response(actualBytes);
     throw Error("Unexpected mock URL: " + url);
   };
   const worker = createWorker(fetcher);
@@ -272,6 +278,63 @@ test("successful Worker commits record public upload metadata in D1 without stor
       .get()
       .sql.includes("token"),
     false,
+  );
+});
+
+test("a file uploaded with Cloudflare variables opens from the admin listing", async (t) => {
+  const DB = createD1({ migrate: false });
+  t.after(() => DB.close());
+  const { worker, call, calls } = fixture({ database: DB });
+  const prepared = await call("/api/upload/prepare", await info());
+  const upload = await call("/api/upload/commit", {
+    ticket: prepared.data.ticket,
+  });
+  assert.equal(upload.status, 201);
+
+  const origin = "https://img.example";
+  const adminEnv = {
+    ...env,
+    DB,
+    ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
+    ADMIN_SETUP_TOKEN: "setup-token",
+  };
+  const setup = await worker.fetch(
+    new Request(origin + "/api/admin/setup", {
+      method: "POST",
+      headers: { Origin: origin, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        setupToken: "setup-token",
+        username: "admin",
+        password: "a-strong-admin-password",
+      }),
+    }),
+    adminEnv,
+  );
+  assert.equal(setup.status, 201);
+  const cookie = setup.headers.get("Set-Cookie").split(";")[0];
+  const listing = await worker.fetch(
+    new Request(origin + "/api/admin/files", { headers: { Cookie: cookie } }),
+    adminEnv,
+  );
+  assert.equal(listing.status, 200);
+  const { files } = await listing.json();
+  assert.equal(files[0].url, upload.data.url);
+
+  const image = await worker.fetch(
+    new Request(origin + files[0].url),
+    adminEnv,
+  );
+  assert.equal(image.status, 200);
+  assert.equal(image.headers.get("Content-Type"), "image/png");
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()), PNG);
+  assert.equal(
+    calls.at(-1).url,
+    "https://huggingface.co/datasets/owner/images/resolve/main/" +
+      upload.data.path,
+  );
+  assert.equal(
+    calls.at(-1).init.headers.Authorization,
+    "Bearer " + env.HF_TOKEN,
   );
 });
 
