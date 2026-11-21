@@ -37,16 +37,22 @@ async function post(path, body, { signal, ticket, raw = false }) {
     data = await response.json();
   } catch {
     aborted(signal);
-    throw new Error(
-      response.ok ? "服务返回了无效响应" : `上传失败（${response.status}）`,
+    throw Object.assign(
+      new Error(
+        response.ok ? "服务返回了无效响应" : `上传失败（${response.status}）`,
+      ),
+      { status: response.status, stage: "api" },
     );
   }
   aborted(signal);
   if (!response.ok) {
-    throw new Error(
-      typeof data?.error === "string"
-        ? data.error
-        : data?.error?.message || `上传失败（${response.status}）`,
+    throw Object.assign(
+      new Error(
+        typeof data?.error === "string"
+          ? data.error
+          : data?.error?.message || `上传失败（${response.status}）`,
+      ),
+      { status: response.status, stage: "api" },
     );
   }
   return data;
@@ -71,7 +77,12 @@ function put(href, headers, body, { signal, onProgress }) {
     signal?.addEventListener("abort", cancel, { once: true });
     xhr.onload = () => {
       if (xhr.status < 200 || xhr.status >= 300) {
-        finish(new Error(`存储上传失败（${xhr.status}），请重试`));
+        finish(
+          Object.assign(new Error(`存储上传失败（${xhr.status}），请重试`), {
+            status: xhr.status,
+            stage: "storage",
+          }),
+        );
       } else {
         finish(null, xhr.getResponseHeader("ETag"));
       }

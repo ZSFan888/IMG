@@ -300,7 +300,12 @@ test("API errors, storage failures, missing ETag and invalid actions stay retrya
     t.mock.method(globalThis, "fetch", async () =>
       Response.json({ error: { message: "凭据过期" } }, { status: 403 }),
     );
-    await assert.rejects(uploadDirect(file()), /凭据过期/);
+    await assert.rejects(uploadDirect(file()), (error) => {
+      assert.match(error.message, /凭据过期/);
+      assert.equal(error.status, 403);
+      assert.equal(error.stage, "api");
+      return true;
+    });
   });
   for (const failure of ["network", "timeout", "status", "etag"]) {
     await t.test(failure, async (t) => {
@@ -321,7 +326,14 @@ test("API errors, storage failures, missing ETag and invalid actions stay retrya
           header: { chunk_size: 20, 1: "https://signed.example/1" },
         },
       });
-      await assert.rejects(uploadDirect(file()), /网络|超时|403|ETag/);
+      await assert.rejects(uploadDirect(file()), (error) => {
+        assert.match(error.message, /网络|超时|403|ETag/);
+        if (failure === "status") {
+          assert.equal(error.status, 403);
+          assert.equal(error.stage, "storage");
+        }
+        return true;
+      });
       assert.equal(calls.length, 1);
     });
   }

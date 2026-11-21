@@ -401,6 +401,141 @@ test.describe("IMG image hosting UI", () => {
     await expect(page.locator(".history-dialog .file-row")).toHaveCount(1);
   });
 
+  test("batch retries failed items once and cancels queued files without starting them", async ({
+    page,
+  }) => {
+    await openApp(page);
+    let attempts = 0;
+    let activeRequest;
+    await mockUpload(page, (route) => {
+      attempts++;
+      if (attempts <= 2)
+        return route.fulfill({ status: 500, json: { error: "temporary" } });
+      if (attempts === 3) {
+        activeRequest = route;
+        return;
+      }
+      return route.fulfill({ status: 201, json: successPayload() });
+    });
+    await page.locator("input[type=file]").setInputFiles([
+      { name: "first.png", mimeType: "image/png", buffer: png() },
+      { name: "second.png", mimeType: "image/png", buffer: png() },
+    ]);
+    const rows = page.locator(".current-uploads .file-row");
+    await expect(
+      page.locator(".current-uploads .file-status.error"),
+    ).toHaveCount(2);
+    await page.getByRole("button", { name: "重试失败项", exact: true }).click();
+    await expect.poll(() => !!activeRequest).toBe(true);
+    await expect(rows.first().getByRole("progressbar")).toBeVisible();
+    await expect(rows.last()).toContainText("等待上传");
+    await page.setViewportSize({ width: 320, height: 900 });
+    await expect
+      .poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      )
+      .toBe(true);
+    await page.screenshot({ path: ".tmp/IMG-queue-320.png", fullPage: true });
+    await page.getByRole("button", { name: "取消未完成", exact: true }).click();
+    await activeRequest.abort().catch(() => {});
+    await expect(rows).toHaveCount(0);
+    expect(attempts).toBe(3);
+    // A new batch must still start after cancellation.
+    await page.locator("input[type=file]").setInputFiles({
+      name: "next.png",
+      mimeType: "image/png",
+      buffer: png(),
+    });
+    await expect(rows.first().locator(".link-field")).toHaveCount(4);
+    expect(attempts).toBe(4);
+  });
+
+  test("direct upload shows rate limits without leaking provider errors", async ({
+    page,
+  }) => {
+    await openApp(page);
+    await page.route("**/api/config", (route) =>
+      route.fulfill({ json: { ...config, uploadMode: "direct-lfs" } }),
+    );
+    await page.route("**/api/upload/prepare", (route) =>
+      route.fulfill({
+        status: 429,
+        json: { error: "private-provider-detail" },
+      }),
+    );
+    await page.reload();
+    await expect(page.getByRole("button", { name: "选择文件" })).toBeEnabled();
+    await page.locator("input[type=file]").setInputFiles({
+      name: "limited.png",
+      mimeType: "image/png",
+      buffer: png(),
+    });
+    const row = page.locator(".current-uploads .file-row");
+    await expect(row).toContainText("上传过于频繁，请稍后重试");
+    await expect(row).not.toContainText("private-provider-detail");
+  });
+
+  test("searches local history by filename and combines file type filters", async ({
+    page,
+  }) => {
+    await page.addInitScript(
+      (history) => localStorage.setItem("img-history", JSON.stringify(history)),
+      [
+        { ...successPayload("Sunrise.PNG"), id: "search-image" },
+        {
+          ...successPayload("sunrise-notes.txt"),
+          id: "search-file",
+          url: "/file/2025/01/02/notes.txt",
+          type: "application/octet-stream",
+        },
+        { ...successPayload("other.png"), id: "other-image" },
+      ],
+    );
+    await openApp(page);
+    await page.getByRole("button", { name: "历史记录", exact: true }).click();
+    const rows = page.locator(".history-dialog .file-row");
+    await expect(rows).toHaveCount(3);
+    await page
+      .getByRole("searchbox", { name: "搜索历史文件名" })
+      .fill(" SUNRISE ");
+    await expect(rows).toHaveCount(2);
+    await page
+      .getByRole("combobox", { name: "历史文件类型" })
+      .selectOption("files");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("sunrise-notes.txt");
+    await page
+      .getByRole("combobox", { name: "历史文件类型" })
+      .selectOption("images");
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("Sunrise.PNG");
+    await expect(rows.first()).not.toHaveAttribute("open");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({
+      path: ".tmp/IMG-history-search-mobile.png",
+      fullPage: true,
+    });
+    await page
+      .getByRole("searchbox", { name: "搜索历史文件名" })
+      .fill("missing");
+    await expect(
+      page.getByText("没有匹配的文件", { exact: true }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "重置筛选", exact: true }).click();
+    await expect(rows).toHaveCount(3);
+    expect(
+      await page.evaluate(
+        () => JSON.parse(localStorage.getItem("img-history")).length,
+      ),
+    ).toBe(3);
+    await page.getByRole("searchbox", { name: "搜索历史文件名" }).fill("notes");
+    await page.getByRole("button", { name: "清空本地上传记录" }).click();
+    await expect(
+      page.getByText("还没有上传文件", { exact: true }),
+    ).toBeVisible();
+    await expect(rows).toHaveCount(0);
+  });
+
   test("rejects files over 50 MiB on the client without calling upload API", async ({
     page,
   }) => {

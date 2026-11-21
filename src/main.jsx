@@ -17,29 +17,13 @@ import {
   HardDrive,
   ChevronDown,
   History,
+  Search,
 } from "lucide-react";
 import "./style.css";
 import { uploadDirect } from "./upload.js";
+import { uploadErrorMessage } from "./upload-errors.js";
 const MAX = 50 * 1024 * 1024;
 const FORMATS = ["URL", "Markdown", "HTML", "BBCode"];
-function classifyUploadError(error, status) {
-  const text = String(error || "");
-  if (status === 413 || /50 ?MB|过大|请求体过大/i.test(text))
-    return "文件超过 50 MB 上限";
-  if (status === 429 || /频繁|rate limit/i.test(text))
-    return "上传过于频繁，请稍后重试";
-  if (
-    status === 401 ||
-    status === 403 ||
-    /权限|凭证|token|permission/i.test(text)
-  )
-    return "存储权限不足，请检查 Hugging Face Token";
-  if (status === 404 || /仓库|分支|dataset|not found/i.test(text))
-    return "存储仓库或分支不存在，请检查配置";
-  if (/timeout|超时/i.test(text)) return "上传超时，请检查网络后重试";
-  if (/network|网络|连接/i.test(text)) return "网络连接失败，请重试";
-  return "上传失败，请稍后重试";
-}
 const isImage = (item) =>
   /\.(jpe?g|png|gif|webp|avif|bmp|tiff?|ico)$/i.test(item.url || item.name);
 function loadHistory() {
@@ -253,6 +237,8 @@ function App() {
     [stats, setStats] = useState(null),
     [drag, setDrag] = useState(false),
     [notice, setNotice] = useState(""),
+    [historyQuery, setHistoryQuery] = useState(""),
+    [historyType, setHistoryType] = useState("all"),
     [theme, setTheme] = useState(
       document.documentElement.dataset.theme || "light",
     ),
@@ -402,7 +388,7 @@ function App() {
         if (!controller.signal.aborted && error.name !== "AbortError") {
           update(item.id, {
             status: "error",
-            error: classifyUploadError(error.message),
+            error: uploadErrorMessage(error),
           });
         }
       } finally {
@@ -447,7 +433,7 @@ function App() {
         } catch (e) {
           update(item.id, {
             status: "error",
-            error: classifyUploadError(e.message, xhr.status),
+            error: uploadErrorMessage(e, xhr.status),
           });
           finish();
         }
@@ -455,14 +441,14 @@ function App() {
       xhr.onerror = () => {
         update(item.id, {
           status: "error",
-          error: classifyUploadError("网络连接失败"),
+          error: uploadErrorMessage(new Error("网络连接失败")),
         });
         finish();
       };
       xhr.ontimeout = () => {
         update(item.id, {
           status: "error",
-          error: classifyUploadError("上传超时"),
+          error: uploadErrorMessage(new Error("上传超时")),
         });
         finish();
       };
@@ -474,7 +460,7 @@ function App() {
       } catch {
         update(item.id, {
           status: "error",
-          error: classifyUploadError("网络连接失败"),
+          error: uploadErrorMessage(new Error("网络连接失败")),
         });
         finish();
       }
@@ -569,11 +555,33 @@ function App() {
       localStorage.setItem("img-theme", next);
     } catch {}
   }
+  function retryItems(candidates) {
+    const retryable = candidates.filter(
+      (item) =>
+        item.status === "error" &&
+        item.file &&
+        !requests.current.has(item.id) &&
+        !queue.current.some((queued) => queued.id === item.id),
+    );
+    const ids = new Set(retryable.map((item) => item.id));
+    queue.current.push(...retryable);
+    setItems((old) =>
+      old.map((item) =>
+        ids.has(item.id) ? { ...item, status: "queued", error: "" } : item,
+      ),
+    );
+    void drain();
+  }
+  function cancelUnfinished() {
+    // Empty the queue before aborting: abort handlers can advance the drain loop.
+    queue.current = [];
+    items
+      .filter((item) => ["queued", "uploading"].includes(item.status))
+      .forEach(remove);
+  }
   const rowActions = {
     onRetry(item) {
-      queue.current.push(item);
-      update(item.id, { status: "queued", error: "" });
-      void drain();
+      retryItems([item]);
     },
     onPreview(item) {
       setPreview(item);
@@ -582,6 +590,13 @@ function App() {
     onRemove: remove,
   };
   const sessionItems = items.filter((item) => sessionIds.has(item.id));
+  const query = historyQuery.trim().toLocaleLowerCase();
+  const filteredHistory = items.filter(
+    (item) =>
+      item.name.toLocaleLowerCase().includes(query) &&
+      (historyType === "all" ||
+        (historyType === "images" ? isImage(item) : !isImage(item))),
+  );
   const connectionError =
     configError ||
     (config && !config.configured ? "文件存储尚未配置。" : health.message);
@@ -751,13 +766,30 @@ function App() {
                 {sessionItems.filter((item) => item.status === "done").length} /{" "}
                 {sessionItems.length} 已完成
               </span>
-              <button
-                className="clear-history"
-                disabled={!sessionItems.some((item) => item.status === "done")}
-                onClick={clearCompleted}
-              >
-                清除已完成
-              </button>
+              <div className="queue-actions">
+                {sessionItems.some((item) => item.status === "error") && (
+                  <button
+                    className="clear-history"
+                    onClick={() => retryItems(sessionItems)}
+                  >
+                    重试失败项
+                  </button>
+                )}
+                {active && (
+                  <button className="clear-history" onClick={cancelUnfinished}>
+                    取消未完成
+                  </button>
+                )}
+                <button
+                  className="clear-history"
+                  disabled={
+                    !sessionItems.some((item) => item.status === "done")
+                  }
+                  onClick={clearCompleted}
+                >
+                  清除已完成
+                </button>
+              </div>
             </div>
             <div className="file-list">
               {sessionItems.map((item) => (
@@ -818,15 +850,52 @@ function App() {
             </button>
           </div>
         </div>
+        {items.length > 0 && (
+          <div className="history-filters">
+            <label className="history-search">
+              <Search size={16} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="搜索历史文件名"
+                placeholder="搜索文件名"
+                value={historyQuery}
+                onChange={(event) => setHistoryQuery(event.target.value)}
+              />
+            </label>
+            <select
+              aria-label="历史文件类型"
+              value={historyType}
+              onChange={(event) => setHistoryType(event.target.value)}
+            >
+              <option value="all">全部文件</option>
+              <option value="images">图片</option>
+              <option value="files">其他文件</option>
+            </select>
+          </div>
+        )}
         {!items.length ? (
           <div className="empty">
             <Image size={24} strokeWidth={1.5} aria-hidden="true" />
             <p>还没有上传文件</p>
             <span>上传文件后，可在这里查看和分享链接。</span>
           </div>
+        ) : !filteredHistory.length ? (
+          <div className="empty" role="status">
+            <Search size={24} aria-hidden="true" />
+            <p>没有匹配的文件</p>
+            <button
+              className="clear-history"
+              onClick={() => {
+                setHistoryQuery("");
+                setHistoryType("all");
+              }}
+            >
+              重置筛选
+            </button>
+          </div>
         ) : (
           <div className="file-list">
-            {items.map((item) => (
+            {filteredHistory.map((item) => (
               <UploadRow key={item.id} item={item} {...rowActions} />
             ))}
           </div>
