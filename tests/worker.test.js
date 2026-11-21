@@ -108,7 +108,7 @@ test("Worker serves assets and safe config and fails closed without the storage 
   assert.equal(denied.status, 503);
 });
 
-test("site stats count stored images across pages and return only the requesting IP", async () => {
+test("site stats count mixed files across pages excluding repository metadata and return only the requesting IP", async () => {
   const tree = "https://huggingface.co/api/datasets/owner/images/tree/main";
   let requests = 0;
   const worker = createWorker(async (url, init) => {
@@ -120,6 +120,9 @@ test("site stats count stored images across pages and return only the requesting
         [
           { type: "file", path: "2025/04/19/old.png" },
           { type: "file", path: "README.md" },
+          { type: "file", path: ".gitattributes" },
+          { type: "file", path: "2025/04/19/report.pdf" },
+          { type: "file", path: "backup.zip" },
           { type: "directory", path: "folder.png" },
         ],
         { headers: { Link: `<${tree}?cursor=second>; rel="next"` } },
@@ -137,7 +140,7 @@ test("site stats count stored images across pages and return only the requesting
     );
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("Cache-Control"), "no-store");
-    assert.deepEqual(await res.json(), { imageCount: 2, visitorIp: ip });
+    assert.deepEqual(await res.json(), { fileCount: 4, visitorIp: ip });
   }
   assert.equal(requests, 2);
 });
@@ -151,7 +154,7 @@ test("site stats still return the visitor IP if the storage list fails", async (
     env,
   );
   assert.deepEqual(await res.json(), {
-    imageCount: null,
+    fileCount: null,
     visitorIp: "203.0.113.10",
   });
 });

@@ -134,10 +134,104 @@ const bytes = (n) =>
   n >= 1024 * 1024
     ? (n / 1024 / 1024).toFixed(1) + " MB"
     : (n / 1024).toFixed(1) + " KB";
+function UploadRow({ item, expanded = false, onRetry, onPreview, onRemove }) {
+  return (
+    <details
+      className="file-row"
+      open={expanded || item.status !== "done" ? true : undefined}
+    >
+      <summary className="file-summary">
+        <span className="thumbnail">
+          {isImage(item) ? (
+            <img src={item.local || item.url} alt="" />
+          ) : (
+            <File size={22} aria-hidden="true" />
+          )}
+        </span>
+        <span className="file-name" title={item.name}>
+          {item.name}
+        </span>
+        <ChevronDown className="file-chevron" size={17} aria-hidden="true" />
+      </summary>
+      <div className="file-details">
+        <div className="file-body">
+          <div className="file-top">
+            <span className={"file-status " + item.status} role="status">
+              {item.status === "done" ? (
+                <>
+                  <Check size={13} />
+                  已完成
+                </>
+              ) : item.status === "error" ? (
+                "上传失败"
+              ) : item.status === "queued" ? (
+                "等待上传"
+              ) : (
+                "上传中 " + (item.progress || 0) + "%"
+              )}
+            </span>
+          </div>
+          <div className="file-meta">
+            {bytes(item.size)}
+            <span>·</span>
+            <span>
+              {item.status === "error"
+                ? item.error
+                : item.status === "uploading" && item.progress >= 99
+                  ? "正在保存文件…"
+                  : "原文件存储"}
+            </span>
+          </div>
+          {item.status === "uploading" ? (
+            <progress
+              max="100"
+              value={item.progress || 0}
+              aria-label={item.name + " 上传进度"}
+            />
+          ) : item.status === "error" ? (
+            <button className="retry" onClick={() => onRetry(item)}>
+              <RefreshCw size={13} />
+              重试上传
+            </button>
+          ) : null}
+        </div>
+        {isImage(item) && (
+          <button
+            className="icon-button"
+            aria-label={"预览 " + item.name}
+            onClick={() => onPreview(item)}
+          >
+            <Image size={17} />
+          </button>
+        )}
+        <button
+          className="icon-button remove"
+          aria-label={
+            (["queued", "uploading"].includes(item.status)
+              ? "取消上传 "
+              : "移除记录 ") + item.name
+          }
+          onClick={() => onRemove(item)}
+        >
+          <X size={17} />
+        </button>
+        {item.status === "done" && (
+          <div className="link-list">
+            {FORMATS.map((format) => (
+              <CopyLink key={format} item={item} format={format} />
+            ))}
+          </div>
+        )}
+      </div>
+    </details>
+  );
+}
 function App() {
   const [items, setItems] = useState(loadHistory),
     [config, setConfig] = useState(null),
     [configError, setConfigError] = useState(""),
+    [health, setHealth] = useState({ status: "checking", message: "" }),
+    [sessionIds, setSessionIds] = useState(() => new Set()),
     [stats, setStats] = useState(null),
     [drag, setDrag] = useState(false),
     [notice, setNotice] = useState(""),
@@ -149,6 +243,8 @@ function App() {
     viewer = useRef(),
     historyDialog = useRef(),
     statsRequest = useRef(),
+    healthRequest = useRef(),
+    configRequest = useRef(),
     requests = useRef(new Map()),
     queue = useRef([]),
     running = useRef(false),
@@ -167,21 +263,58 @@ function App() {
       })
       .catch(() => {});
   }
+  function refreshHealth() {
+    healthRequest.current?.abort();
+    const controller = new AbortController();
+    healthRequest.current = controller;
+    setHealth({ status: "checking", message: "" });
+    fetch("/api/health", {
+      cache: "no-store",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (!["connected", "error", "unconfigured"].includes(data.status))
+          throw Error();
+        if (!controller.signal.aborted) setHealth(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setHealth({
+            status: "error",
+            message: "无法检查存储连接，请稍后重试。",
+          });
+      });
+  }
   const refresh = () => {
+    configRequest.current?.abort();
+    const controller = new AbortController();
+    configRequest.current = controller;
     setConfigError("");
-    fetch("/api/config")
+    fetch("/api/config", {
+      cache: "no-store",
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+    })
       .then((r) => {
         if (!r.ok) throw Error();
         return r.json();
       })
-      .then(setConfig)
-      .catch(() => setConfigError("无法连接上传服务。"));
+      .then((data) => {
+        if (!controller.signal.aborted) setConfig(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setConfigError("无法连接上传服务。");
+      });
+    refreshHealth();
   };
   useEffect(() => {
     refresh();
     refreshStats();
     return () => {
       statsRequest.current?.abort();
+      healthRequest.current?.abort();
+      configRequest.current?.abort();
       queue.current = [];
       requests.current.forEach((r) => r.abort());
       urls.current.forEach((u) => URL.revokeObjectURL(u));
@@ -221,7 +354,10 @@ function App() {
       }
     } finally {
       running.current = false;
-      if (uploaded) refreshStats();
+      if (uploaded) {
+        refreshStats();
+        refreshHealth();
+      }
     }
   }
   async function upload(item) {
@@ -347,6 +483,9 @@ function App() {
     }
     if (added.length) {
       setItems((old) => [...added, ...old]);
+      setSessionIds(
+        (old) => new Set([...old, ...added.map((item) => item.id)]),
+      );
       queue.current.push(...added);
       void drain();
     }
@@ -380,6 +519,22 @@ function App() {
       localStorage.setItem("img-theme", next);
     } catch {}
   }
+  const rowActions = {
+    onRetry(item) {
+      queue.current.push(item);
+      update(item.id, { status: "queued", error: "" });
+      void drain();
+    },
+    onPreview(item) {
+      setPreview(item);
+      viewer.current.showModal();
+    },
+    onRemove: remove,
+  };
+  const sessionItems = items.filter((item) => sessionIds.has(item.id));
+  const connectionError =
+    configError ||
+    (config && !config.configured ? "文件存储尚未配置。" : health.message);
   const active = items.some((i) => ["queued", "uploading"].includes(i.status));
   return (
     <>
@@ -427,22 +582,31 @@ function App() {
         </div>
         <div className="intro">
           <p>让图片拥有一个链接，让灵感随处可见。</p>
-          <span className="storage-badge">
-            <span
-              className={config?.configured && !configError ? "dot" : "dot off"}
-            />
+          <button
+            type="button"
+            className="storage-badge"
+            onClick={refresh}
+            disabled={health.status === "checking" && !configError}
+            aria-label="重新检查存储连接"
+            aria-busy={health.status === "checking"}
+          >
+            <span className={"dot " + (configError ? "off" : health.status)} />
             {configError
-              ? "存储连接异常"
-              : config?.configured
-                ? "服务已连接"
-                : "服务未连接"}
-          </span>
+              ? "连接异常"
+              : health.status === "checking"
+                ? "连接中…"
+                : health.status === "connected"
+                  ? "服务已连接"
+                  : health.status === "unconfigured"
+                    ? "服务未连接"
+                    : "连接异常"}
+          </button>
         </div>
-        {(configError || (config && !config.configured)) && (
-          <div className="config-warning">
+        {connectionError && (
+          <div className="config-warning" role="alert">
             <AlertCircle size={17} />
-            <span>{configError || "文件存储尚未配置。"}</span>
-            <button onClick={refresh} aria-label="重新检查存储配置">
+            <span>{connectionError}</span>
+            <button onClick={refresh} aria-label="重试连接检查">
               <RefreshCw size={16} />
             </button>
           </div>
@@ -507,8 +671,8 @@ function App() {
           <div>
             <dt>已存储</dt>
             <dd>
-              {Number.isSafeInteger(stats?.imageCount)
-                ? `${stats.imageCount.toLocaleString("zh-CN")} 张`
+              {Number.isSafeInteger(stats?.fileCount)
+                ? `${stats.fileCount.toLocaleString("zh-CN")} 个文件`
                 : "—"}
             </dd>
           </div>
@@ -527,6 +691,24 @@ function App() {
             一键生成多格式外链
           </span>
         </div>
+        {sessionItems.length > 0 && (
+          <section className="current-uploads" aria-labelledby="current-title">
+            <div className="section-heading">
+              <h2 id="current-title">
+                本次上传 <span>{sessionItems.length}</span>
+              </h2>
+              <span className="session-count">
+                {sessionItems.filter((item) => item.status === "done").length} /{" "}
+                {sessionItems.length} 已完成
+              </span>
+            </div>
+            <div className="file-list">
+              {sessionItems.map((item) => (
+                <UploadRow key={item.id} item={item} expanded {...rowActions} />
+              ))}
+            </div>
+          </section>
+        )}
         <div className="notice" role="status">
           {notice && (
             <>
@@ -588,117 +770,15 @@ function App() {
         ) : (
           <div className="file-list">
             {items.map((item) => (
-              <details
-                className="file-row"
-                key={item.id}
-                open={item.status !== "done" ? true : undefined}
-              >
-                <summary className="file-summary">
-                  <span className="thumbnail">
-                    {isImage(item) ? (
-                      <img src={item.local || item.url} alt="" />
-                    ) : (
-                      <File size={22} aria-hidden="true" />
-                    )}
-                  </span>
-                  <span className="file-name" title={item.name}>
-                    {item.name}
-                  </span>
-                  <ChevronDown
-                    className="file-chevron"
-                    size={17}
-                    aria-hidden="true"
-                  />
-                </summary>
-                <div className="file-details">
-                  <div className="file-body">
-                    <div className="file-top">
-                      <span className={"file-status " + item.status}>
-                        {item.status === "done" ? (
-                          <>
-                            <Check size={13} />
-                            已完成
-                          </>
-                        ) : item.status === "error" ? (
-                          "上传失败"
-                        ) : item.status === "queued" ? (
-                          "等待上传"
-                        ) : (
-                          "上传中 " + (item.progress || 0) + "%"
-                        )}
-                      </span>
-                    </div>
-                    <div className="file-meta">
-                      {bytes(item.size)}
-                      <span>·</span>
-                      <span>
-                        {item.status === "error"
-                          ? item.error
-                          : item.status === "uploading" && item.progress >= 99
-                            ? "正在写入 Hugging Face…"
-                            : "原文件存储"}
-                      </span>
-                    </div>
-                    {item.status === "uploading" ? (
-                      <progress
-                        max="100"
-                        value={item.progress || 0}
-                        aria-label={item.name + " 上传进度"}
-                      />
-                    ) : item.status === "error" ? (
-                      <button
-                        className="retry"
-                        onClick={() => {
-                          queue.current.push(item);
-                          update(item.id, { status: "queued", error: "" });
-                          void drain();
-                        }}
-                      >
-                        <RefreshCw size={13} />
-                        重试上传
-                      </button>
-                    ) : null}
-                  </div>
-                  {isImage(item) && (
-                    <button
-                      className="icon-button"
-                      aria-label={"预览 " + item.name}
-                      onClick={() => {
-                        setPreview(item);
-                        viewer.current.showModal();
-                      }}
-                    >
-                      <Image size={17} />
-                    </button>
-                  )}
-                  <button
-                    className="icon-button remove"
-                    aria-label={
-                      (item.status === "uploading"
-                        ? "取消上传 "
-                        : "移除记录 ") + item.name
-                    }
-                    onClick={() => remove(item)}
-                  >
-                    <X size={17} />
-                  </button>
-                  {item.status === "done" && (
-                    <div className="link-list">
-                      {FORMATS.map((format) => (
-                        <CopyLink key={format} item={item} format={format} />
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </details>
+              <UploadRow key={item.id} item={item} {...rowActions} />
             ))}
           </div>
         )}
         <div className="result-bottom">
           <HardDrive size={14} aria-hidden="true" />
-          {items.filter((item) => item.status === "done").length} 张已完成
+          {items.filter((item) => item.status === "done").length} 个已完成
           {active &&
-            ` · ${items.filter((item) => ["queued", "uploading"].includes(item.status)).length} 张处理中`}
+            ` · ${items.filter((item) => ["queued", "uploading"].includes(item.status)).length} 个处理中`}
         </div>
       </dialog>
       <dialog

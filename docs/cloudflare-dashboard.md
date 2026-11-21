@@ -23,14 +23,14 @@
 2. 按提示安装或授权 GitHub 的 **Cloudflare Workers and Pages** App。对私有仓库建议选择 **Only select repositories**，勾选 `ZSFan888/IMG`，返回 Cloudflare 并选中该仓库；仓库可继续保持私有。
 3. 按下表填写构建设置。若初次导入窗口没有显示所有字段，保存后在 **Worker → Settings → Builds** 查看或调整，再触发一次构建。
 
-   | 仪表盘字段 | 填写值 |
-   | --- | --- |
-   | Worker name / Project name | `img-hf`，与仓库预设名称一致 |
-   | Production branch | `main` |
-   | Root directory | 留空，使用仓库根目录；如果界面要求输入，填 `/`。本仓库不需要填 `IMG` |
-   | Build command | `npm run build` |
-   | Deploy command | `npx wrangler deploy` |
-   | Node.js | 22.12 或更新版本；默认满足时无需设置。版本过低时在 **Settings → Builds → Build variables and secrets** 设置 `NODE_VERSION` 为 `22` 后重试 |
+   | 仪表盘字段                 | 填写值                                                                                                                                    |
+   | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+   | Worker name / Project name | `img-hf`，与仓库预设名称一致                                                                                                              |
+   | Production branch          | `main`                                                                                                                                    |
+   | Root directory             | 留空，使用仓库根目录；如果界面要求输入，填 `/`。本仓库不需要填 `IMG`                                                                      |
+   | Build command              | `npm run build`                                                                                                                           |
+   | Deploy command             | `npx wrangler deploy`                                                                                                                     |
+   | Node.js                    | 22.12 或更新版本；默认满足时无需设置。版本过低时在 **Settings → Builds → Build variables and secrets** 设置 `NODE_VERSION` 为 `22` 后重试 |
 
 4. 保存连接；有 **Save and Deploy（保存并部署）** 就点它。到 **Deployments → View build history（查看构建历史）** 确认构建已启动。连接已有 Worker 后若没有自动构建，可以向 `main` 推送一次提交来触发（在 GitHub 网页更新 README 也可以）。构建日志应显示 `dist/` 静态资源和 `DB` 绑定。
 5. 回到 Worker **Overview**，复制 `https://img-hf.<你的子域>.workers.dev` 的真实网址。若未启用 `workers.dev`，在仪表盘注册子域并启用该 Worker 的 `workers.dev` 访问。首次部署成功时，如果还没添加运行时密钥，首页可以打开，但暂时不能上传。
@@ -41,14 +41,14 @@
 
 打开 **Workers & Pages → img-hf → Settings → Variables and Secrets（变量和密钥）→ Add（添加）**，按表填写前两项，最后点击 **Deploy** 生效。后续 GitHub 构建会保留这些运行时设置。**Build variables and secrets** 仅供构建进程使用。
 
-| 名称 | 类型 | 填写内容 |
-| --- | --- | --- |
-| `HF_REPO` | Text（普通文本） | 必填。填写实际 Dataset 路径，例如 `owner/image-bed`。 |
-| `HF_TOKEN` | Secret（密钥） | 必填。第 1 节取得的 Hugging Face Dataset Token。 |
-| `HF_REVISION` | Text | 可选。默认 `main`；改用其他分支前先在 Hugging Face 创建它。 |
-| `HF_PRIVATE` | Text | 可选。默认 `true`，仅影响 Worker 自动创建的 Dataset。 |
-| `ENCRYPTION_KEY` | Secret | 可选，使用 D1 管理 API 时必填。32 个随机字节的标准 Base64 文本，通常 44 个字符并以 `=` 结尾。粘贴时不带引号或换行；修改可能导致旧配置无法读取。 |
-| `ADMIN_SETUP_TOKEN` | Secret | 可选，首次通过 API 创建管理员时必填。使用单独生成的强随机令牌。 |
+| 名称                | 类型             | 填写内容                                                                                                                                        |
+| ------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HF_REPO`           | Text（普通文本） | 必填。填写实际 Dataset 路径，例如 `owner/image-bed`。                                                                                           |
+| `HF_TOKEN`          | Secret（密钥）   | 必填。第 1 节取得的 Hugging Face Dataset Token。                                                                                                |
+| `HF_REVISION`       | Text             | 可选。默认 `main`；改用其他分支前先在 Hugging Face 创建它。                                                                                     |
+| `HF_PRIVATE`        | Text             | 可选。默认 `true`，仅影响 Worker 自动创建的 Dataset。                                                                                           |
+| `ENCRYPTION_KEY`    | Secret           | 可选，使用 D1 管理 API 时必填。32 个随机字节的标准 Base64 文本，通常 44 个字符并以 `=` 结尾。粘贴时不带引号或换行；修改可能导致旧配置无法读取。 |
+| `ADMIN_SETUP_TOKEN` | Secret           | 可选，首次通过 API 创建管理员时必填。使用单独生成的强随机令牌。                                                                                 |
 
 如果本机有 Node.js，可用以下命令生成管理 API 所需的加密密钥；只将结果填到 `ENCRYPTION_KEY`，不要提交到仓库：
 
@@ -73,10 +73,10 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
    ORDER BY name;
    ```
 
-3. 在浏览器访问同一域名的 `/api/config`，应返回 JSON，其中 `configured` 为 `true`，`uploadMode` 为 `direct-lfs`，`maxFileSize` 为 `52428800`。`configured: true` 仅说明参数齐全且格式有效，不能验证 Hugging Face Token 权限。
-4. 返回首页，直接选择一张小 PNG 或 JPG（建议低于 512 KiB），上传成功后在新窗口打开复制的图片外链。确认能看到原图，也可以在 Hugging Face 的 Dataset 文件列表核对。若需要验证大图直传，再传一张超过 512 KiB 且不超过 50 MiB 的测试图，确认 Dataset 对该文件使用 LFS。
-5. 也可选择一个小 TXT、PDF 或 ZIP，点击右上角钟表按钮打开历史记录，展开后复制 URL，在新窗口打开确认下载。普通文件只提供附件下载，图片支持预览；所有文件保持 50 MiB 上限。
-6. 上传区下方会显示当前 Dataset 分支的图片总数和当前访客 IP，无需新增绑定或变量。仓库中已有的图片也计入总数。若图片总数显示 `—`，请检查 Dataset 是否已创建，以及 Token 是否有读取权限。
+3. 在浏览器访问同一域名的 `/api/config`，应返回 JSON，其中 `configured` 为 `true`，`uploadMode` 为 `direct-lfs`，`maxFileSize` 为 `52428800`。`configured: true` 仅说明参数齐全且格式有效。首页会另行请求 `/api/health`，实际读取配置的 Dataset 分支，成功才显示“服务已连接”。若显示连接异常，点击状态徽标或警告旁的重试按钮重新检查。该检查确认读取可达性，写入权限与配额需下一步实际上传验证。尚未创建的仓库会提示未就绪；配置有效时仍可尝试首次上传自动建库。
+4. 返回首页，点击“选择文件”选择一张小 PNG 或 JPG（建议低于 512 KiB）。“本次上传”直接显示进度和四种格式的链接，点击任一链接即可复制，绿色外框和手写对勾表示成功。上传失败可在当前文件下重试，上传中可取消。上传成功后在新窗口打开复制的图片外链。确认能看到原图，也可以在 Hugging Face 的 Dataset 文件列表核对。若需要验证大图直传，再传一张超过 512 KiB 且不超过 50 MiB 的测试图，确认 Dataset 对该文件使用 LFS。
+5. 也可选择一个小 TXT、PDF 或 ZIP，直接在“本次上传”复制 URL，在新窗口打开确认下载。普通文件只提供附件下载，图片支持预览；所有文件保持 50 MiB 上限。刷新后首页不显示旧记录，可点击主题切换左侧的钟表按钮打开历史记录，再展开对应文件查看链接。历史记录保存在当前浏览器，清空记录不会删除云端文件。
+6. 上传区下方会显示当前 Dataset 分支的文件总数和当前访客 IP，无需新增绑定或变量。仓库中已有的图片、文档、视频等文件都计入，根目录 README.md、.gitattributes、.gitignore、.huggingface 仓库元数据不计入。成功计数最多缓存 30 秒，上传完成会主动刷新；若显示 `—`，请检查 Dataset 是否已创建，以及 Token 是否有读取权限。
 
 ## 6. 自定义域名与后续更新
 
@@ -86,16 +86,16 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 
 ## 常见问题
 
-| 现象 | 检查与处理 |
-| --- | --- |
-| Cloudflare 找不到私有仓库 | 检查 GitHub App 是否安装在仓库所有者账号，是否授权 `ZSFan888/IMG`，以及当前 GitHub 用户是否有该仓库访问权限。 |
-| 构建错误：Worker 名称不一致 | 确认连接的是名为 `img-hf` 的 Worker。根目录留空或填 `/`。 |
-| 找不到 `dist/` 或 `/api/config` 返回 HTML / 404 | 检查构建命令是否成功、是否部署成 Worker 并包含静态资源，以及访问的是否为 Worker 的正式地址。 |
-| Git 构建报 D1 权限或绑定错误 | 到 **Bindings** 添加或确认大写 `DB`，下拉选择同一 Cloudflare 账号的数据库，保存后在构建历史点 **Retry build**。如果之前从 GitHub 新建但没有成功发布，先按第 2 节发布 Worker 并绑定。 |
-| 首页正常，但 D1 中没有项目表 | 确认 `DB` 已绑定并保存到当前 Worker；访问正式域名首页后，在 **D1 SQL Database** 中查看同一个数据库。 |
-| `/api/config` 显示 `configured: false` 或上传提示未配置 | 确认 `HF_REPO` 是形如 `owner/dataset` 的运行时 Text，而 `HF_TOKEN` 已作为运行时 Secret 部署。 |
-| 上传返回 `502` 或提示仓库未启用 LFS | 检查 Token 是否有目标 Dataset 的读取与写入权限、仓库路径/分支是否存在、Hugging Face 配额和服务状态。先用小图验证读写权限；只在大图失败时进一步检查 `.gitattributes` 和 LFS 设置。 |
-| API 返回 `429` | 等待约一分钟后重试；项目对上传 API 按来源 IP 限流，一张图可能发起多个请求。 |
-| `workers.dev` 正常，自定义域名打不开 | 在 **Domains & Routes** 检查域名状态、DNS 冲突和证书签发，确认访问的是 HTTPS。 |
+| 现象                                                    | 检查与处理                                                                                                                                                                           |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cloudflare 找不到私有仓库                               | 检查 GitHub App 是否安装在仓库所有者账号，是否授权 `ZSFan888/IMG`，以及当前 GitHub 用户是否有该仓库访问权限。                                                                        |
+| 构建错误：Worker 名称不一致                             | 确认连接的是名为 `img-hf` 的 Worker。根目录留空或填 `/`。                                                                                                                            |
+| 找不到 `dist/` 或 `/api/config` 返回 HTML / 404         | 检查构建命令是否成功、是否部署成 Worker 并包含静态资源，以及访问的是否为 Worker 的正式地址。                                                                                         |
+| Git 构建报 D1 权限或绑定错误                            | 到 **Bindings** 添加或确认大写 `DB`，下拉选择同一 Cloudflare 账号的数据库，保存后在构建历史点 **Retry build**。如果之前从 GitHub 新建但没有成功发布，先按第 2 节发布 Worker 并绑定。 |
+| 首页正常，但 D1 中没有项目表                            | 确认 `DB` 已绑定并保存到当前 Worker；访问正式域名首页后，在 **D1 SQL Database** 中查看同一个数据库。                                                                                 |
+| `/api/config` 显示 `configured: false` 或上传提示未配置 | 确认 `HF_REPO` 是形如 `owner/dataset` 的运行时 Text，而 `HF_TOKEN` 已作为运行时 Secret 部署。                                                                                        |
+| 上传返回 `502` 或提示仓库未启用 LFS                     | 检查 Token 是否有目标 Dataset 的读取与写入权限、仓库路径/分支是否存在、Hugging Face 配额和服务状态。先用小图验证读写权限；只在大图失败时进一步检查 `.gitattributes` 和 LFS 设置。    |
+| API 返回 `429`                                          | 等待约一分钟后重试；项目对上传 API 按来源 IP 限流，一张图可能发起多个请求。                                                                                                          |
+| `workers.dev` 正常，自定义域名打不开                    | 在 **Domains & Routes** 检查域名状态、DNS 冲突和证书签发，确认访问的是 HTTPS。                                                                                                       |
 
 官方参考：[Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/)、[GitHub 授权](https://developers.cloudflare.com/workers/ci-cd/builds/git-integration/github-integration/)、[D1 创建与绑定](https://developers.cloudflare.com/d1/get-started/)、[Worker Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)、[自定义域名](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)。

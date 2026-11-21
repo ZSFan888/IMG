@@ -24,7 +24,7 @@ async function openApp(page, initScript) {
   if (initScript) await page.addInitScript(initScript);
   await mockConfig(page);
   await page.route("**/api/stats", (route) =>
-    route.fulfill({ json: { imageCount: 28, visitorIp: "2001:db8::2" } }),
+    route.fulfill({ json: { fileCount: 28, visitorIp: "2001:db8::2" } }),
   );
   await page.route("**/file/**", (route) =>
     route.fulfill({
@@ -35,6 +35,9 @@ async function openApp(page, initScript) {
         "base64",
       ),
     }),
+  );
+  await page.route("**/api/health", (route) =>
+    route.fulfill({ json: { status: "connected", message: "" } }),
   );
   await page.goto("/");
   await expect(page.getByRole("button", { name: "选择文件" })).toBeEnabled();
@@ -57,7 +60,7 @@ function successPayload(name = "sunrise.png") {
 }
 
 test.describe("IMG image hosting UI", () => {
-  test("uploads a document and exposes download link formats from history", async ({
+  test("uploads a document and exposes all download link formats on the homepage", async ({
     page,
   }) => {
     await openApp(page);
@@ -77,17 +80,14 @@ test.describe("IMG image hosting UI", () => {
         },
       }),
     );
-    await page
-      .locator("input[type=file]")
-      .setInputFiles({
-        name: "notes.txt",
-        mimeType: "text/plain",
-        buffer: Buffer.from("hello"),
-      });
-    const row = page.locator(".file-row").first();
+    await page.locator("input[type=file]").setInputFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("hello"),
+    });
+    const row = page.locator(".current-uploads .file-row").first();
     await expect(row.locator(".link-field")).toHaveCount(4);
-    await page.getByRole("button", { name: "历史记录", exact: true }).click();
-    await row.locator("summary").click();
+    await expect(row).toBeVisible();
     await expect(row.locator(".thumbnail img")).toHaveCount(0);
     await expect(
       row.getByRole("button", { name: "预览 notes.txt" }),
@@ -101,6 +101,99 @@ test.describe("IMG image hosting UI", () => {
     await expect(row.locator(".link-value").nth(3)).toHaveText(
       "[url]http://127.0.0.1:4173/file/2025/01/02/upload-001.txt[/url]",
     );
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.screenshot({
+      path: ".tmp/IMG-results-desktop.png",
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole("button", { name: "切换深色模式" }).click();
+    await expect(page.locator("html")).toHaveCSS(
+      "background-color",
+      "rgb(16, 23, 34)",
+    );
+    await page.screenshot({
+      path: ".tmp/IMG-results-mobile.png",
+      fullPage: true,
+    });
+    await page.reload();
+    await expect(page.locator(".current-uploads")).toHaveCount(0);
+    await page.getByRole("button", { name: "历史记录", exact: true }).click();
+    const historyRow = page.locator(".history-dialog .file-row");
+    await expect(historyRow).toHaveCount(1);
+    await expect(historyRow).not.toHaveAttribute("open");
+    await historyRow.locator("summary").click();
+    await expect(historyRow.locator(".link-field").first()).toBeVisible();
+  });
+
+  test("checks storage, shows errors and retries without blocking first uploads", async ({
+    page,
+  }) => {
+    await openApp(page);
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    let checks = 0;
+    await page.route("**/api/health", async (route) => {
+      checks++;
+      if (checks === 1) {
+        await pending;
+        return route.fulfill({
+          json: { status: "error", message: "存储仓库或分支尚未就绪。" },
+        });
+      }
+      return route.fulfill({ json: { status: "connected", message: "" } });
+    });
+    await page.reload();
+    await expect(page.locator(".storage-badge")).toHaveText("连接中…");
+    await expect(page.getByRole("button", { name: "选择文件" })).toBeEnabled();
+    release();
+    await expect(page.locator(".storage-badge")).toHaveText("连接异常");
+    await expect(page.getByRole("alert")).toContainText("仓库或分支");
+    await expect(page.getByRole("button", { name: "选择文件" })).toBeEnabled();
+    await page.getByRole("button", { name: "重试连接检查" }).click();
+    await expect(page.locator(".storage-badge")).toHaveText("服务已连接");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    expect(checks).toBe(2);
+  });
+
+  test("shows current progress and queue, cancels active upload and continues", async ({
+    page,
+  }) => {
+    await openApp(page);
+    let firstRequest;
+    await mockUpload(page, (route) => {
+      if (
+        route
+          .request()
+          .postDataBuffer()
+          .includes(Buffer.from('name="file"; filename="first.png"'))
+      ) {
+        firstRequest = route;
+        return;
+      }
+      return route.fulfill({ status: 201, json: successPayload("second.png") });
+    });
+    await page.locator("input[type=file]").setInputFiles([
+      { name: "first.png", mimeType: "image/png", buffer: png() },
+      { name: "second.png", mimeType: "image/png", buffer: png() },
+    ]);
+    const rows = page.locator(".current-uploads .file-row");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first().getByRole("progressbar")).toBeVisible();
+    await expect(rows.last()).toContainText("等待上传");
+    await expect.poll(() => !!firstRequest).toBe(true);
+    await rows
+      .first()
+      .getByRole("button", { name: "取消上传 first.png" })
+      .click();
+    await firstRequest.abort().catch(() => {});
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("second.png");
+    await expect(rows.first().locator(".link-field")).toHaveCount(4);
+    await expect(rows.first().locator(".link-field").first()).toBeVisible();
+    await expect(page.locator(".session-count")).toHaveText("1 / 1 已完成");
   });
   test("Cloudflare direct-lfs uploads anonymously", async ({ page }) => {
     await openApp(page);
@@ -111,7 +204,7 @@ test.describe("IMG image hosting UI", () => {
     );
     await page.reload();
     await expect(page.getByRole("button", { name: "选择文件" })).toBeEnabled();
-    await expect(page.locator(".site-stats")).toContainText("28 张");
+    await expect(page.locator(".site-stats")).toContainText("28 个文件");
     await expect(page.locator(".site-stats")).toContainText("2001:db8::2");
     let prepared = false,
       uploaded = false;
@@ -140,15 +233,15 @@ test.describe("IMG image hosting UI", () => {
       route.fulfill({ status: 201, json: successPayload("cloudflare.png") }),
     );
     await page.route("**/api/stats", (route) =>
-      route.fulfill({ json: { imageCount: 29, visitorIp: "2001:db8::2" } }),
+      route.fulfill({ json: { fileCount: 29, visitorIp: "2001:db8::2" } }),
     );
     await page.locator("input[type=file]").setInputFiles({
       name: "cloudflare.png",
       mimeType: "image/png",
       buffer: png(),
     });
-    await expect(page.locator(".file-row .link-field")).toHaveCount(4);
-    await expect(page.locator(".site-stats")).toContainText("29 张");
+    await expect(page.locator(".current-uploads .link-field")).toHaveCount(4);
+    await expect(page.locator(".site-stats")).toContainText("29 个文件");
     expect(prepared && uploaded).toBe(true);
   });
 
@@ -187,10 +280,9 @@ test.describe("IMG image hosting UI", () => {
       mimeType: "image/png",
       buffer: png(),
     });
-    const row = page.locator(".file-row").first();
+    const row = page.locator(".current-uploads .file-row").first();
     await expect(row).toContainText("sunrise.png");
-    await page.getByRole("button", { name: "历史记录", exact: true }).click();
-    await row.locator("summary").click();
+    await expect(row).toBeVisible();
     const url = "http://127.0.0.1:4173/file/2025/01/02/upload-001.png";
     const expected = {
       URL: url,
@@ -220,7 +312,7 @@ test.describe("IMG image hosting UI", () => {
       await expect(link.locator(".link-value")).toBeHidden();
     }
     await expect(row.locator(".link-value").last()).toBeVisible();
-    await expect(page.getByRole("status")).toBeEmpty();
+    await expect(page.locator(".notice")).toBeEmpty();
   });
 
   test("uploads a dropped image", async ({ page }) => {
@@ -245,9 +337,17 @@ test.describe("IMG image hosting UI", () => {
     });
     await page
       .locator(".upload-panel")
+      .dispatchEvent("dragover", { dataTransfer: transfer });
+    await expect(page.locator(".upload-panel")).toHaveClass(/dragging/);
+    await expect(page.locator(".upload-guide")).toHaveText("松开即可上传");
+    await page
+      .locator(".upload-panel")
       .dispatchEvent("drop", { dataTransfer: transfer });
-    await expect(page.locator(".file-row").first()).toContainText("drop.png");
-    await expect(page.locator(".file-row .link-field")).toHaveCount(4);
+    await expect(page.locator(".upload-panel")).not.toHaveClass(/dragging/);
+    await expect(
+      page.locator(".current-uploads .file-row").first(),
+    ).toContainText("drop.png");
+    await expect(page.locator(".current-uploads .link-field")).toHaveCount(4);
   });
 
   test("shows failure and retries the upload successfully", async ({
@@ -274,9 +374,8 @@ test.describe("IMG image hosting UI", () => {
       mimeType: "image/png",
       buffer: png(),
     });
-    const row = page.locator(".file-row").first();
+    const row = page.locator(".current-uploads .file-row").first();
     await expect(row).toContainText("上传失败");
-    await page.getByRole("button", { name: "历史记录", exact: true }).click();
     await row.getByRole("button", { name: "重试上传" }).click();
     await expect(row.locator(".link-field")).toHaveCount(4);
     expect(attempts).toBe(2);
@@ -301,7 +400,7 @@ test.describe("IMG image hosting UI", () => {
       input.files = dt.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
     }, MAX);
-    await expect(page.getByRole("status")).toContainText("超过 50 MB");
+    await expect(page.locator(".notice")).toContainText("超过 50 MB");
     await expect(page.locator(".file-row")).toHaveCount(0);
     expect(uploads).toBe(0);
   });
@@ -325,7 +424,7 @@ test.describe("IMG image hosting UI", () => {
       history,
     );
     await openApp(page);
-    const row = page.locator(".file-row").first();
+    const row = page.locator(".history-dialog .file-row").first();
     await expect(row).toContainText("historic.png");
     const historyDialog = page.getByRole("dialog", { name: /历史记录/ });
     await expect(page.locator("main .file-row")).toHaveCount(0);

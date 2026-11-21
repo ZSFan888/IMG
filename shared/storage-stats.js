@@ -1,6 +1,11 @@
-const IMAGE_FILE = /\.(?:jpe?g|png|gif|webp|avif|bmp|tiff?|ico)$/i;
+const REPOSITORY_METADATA = new Set([
+  "README.md",
+  ".gitattributes",
+  ".gitignore",
+  ".huggingface",
+]);
 
-export function createImageCounter(fetcher = fetch) {
+export function createFileCounter(fetcher = fetch) {
   let cached;
   let generation = 0;
 
@@ -34,7 +39,7 @@ export function createImageCounter(fetcher = fetch) {
       });
       if (!response.ok) {
         await response.body?.cancel();
-        throw new Error("Cannot list Hugging Face images");
+        throw new Error("Cannot list stored files");
       }
       const entries = await response.json();
       if (!Array.isArray(entries)) throw new Error("Invalid Hugging Face tree");
@@ -42,7 +47,7 @@ export function createImageCounter(fetcher = fetch) {
         if (
           item?.type === "file" &&
           typeof item.path === "string" &&
-          IMAGE_FILE.test(item.path)
+          !REPOSITORY_METADATA.has(item.path)
         )
           total++;
       }
