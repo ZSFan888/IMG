@@ -377,6 +377,8 @@ i {
 .policy {
   display: flex;
   align-items: flex-start;
+  justify-content: center;
+  text-align: center;
   gap: 8px;
   margin-top: 20px;
   color: var(--muted);
