@@ -8,6 +8,13 @@ import {
   X,
   RefreshCw,
   AlertCircle,
+  ArrowUpRight,
+  ShieldCheck,
+  Layers,
+  Link,
+  Image,
+  Check,
+  HardDrive,
 } from "lucide-react";
 import "./style.css";
 import { uploadDirect } from "./upload.js";
@@ -405,6 +412,7 @@ function App() {
           </span>
         </a>
         <nav aria-label="工具">
+          <span className="header-note">每一张图片，都值得被分享。</span>
           <button
             className="icon-button"
             onClick={toggleTheme}
@@ -412,9 +420,33 @@ function App() {
           >
             {theme === "light" ? <Moon size={19} /> : <Sun size={19} />}
           </button>
+          <a
+            className="storage-link"
+            href="https://huggingface.co/docs/hub/datasets"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Hugging Face <ArrowUpRight size={14} />
+          </a>
         </nav>
       </header>
       <main id="main">
+        <div className="eyebrow">
+          <span className="small-line" /> SIMPLE IMAGE HOSTING
+        </div>
+        <div className="intro">
+          <p>让图片拥有一个链接，让灵感随处可见。</p>
+          <span className="storage-badge">
+            <span
+              className={config?.configured && !configError ? "dot" : "dot off"}
+            />
+            {configError
+              ? "存储连接异常"
+              : config?.configured
+                ? "Hugging Face 已配置"
+                : "Hugging Face 存储"}
+          </span>
+        </div>
         {(configError || (config && !config.configured)) && (
           <div className="config-warning">
             <AlertCircle size={17} />
@@ -440,9 +472,15 @@ function App() {
             addFiles([...e.dataTransfer.files]);
           }}
         >
+          <div className="upload-corner" aria-hidden="true">
+            UPLOAD YOUR IMAGES <span>↗</span>
+          </div>
           <div className="upload-symbol" aria-hidden="true">
             <UploadCloud size={36} strokeWidth={1.5} />
           </div>
+          <p className="upload-guide">
+            {drag ? "松开即可上传" : "拖拽图片到这里，或点击下方按钮选择图片"}
+          </p>
           <button
             className="primary"
             disabled={!config?.configured || !!configError}
@@ -462,9 +500,18 @@ function App() {
               e.target.value = "";
             }}
           />
-          <p className="upload-meta">
-            {drag ? "松开即可上传" : "支持拖拽和粘贴 · 单张最多 50 MB"}
-          </p>
+          <div className="upload-meta">
+            <span>支持批量上传</span>
+            <i aria-hidden="true" />
+            <span>
+              单文件最大 <strong>50 MB</strong>
+            </span>
+            <i aria-hidden="true" />
+            <span>Ctrl / ⌘ + V 粘贴</span>
+          </div>
+          <div className="formats">
+            JPG · PNG · GIF · WEBP · AVIF · BMP · TIFF · ICO
+          </div>
         </section>
         <dl className="site-stats">
           <div>
@@ -480,6 +527,20 @@ function App() {
             <dd>{stats?.visitorIp || "—"}</dd>
           </div>
         </dl>
+        <div className="benefits">
+          <span>
+            <ShieldCheck size={16} />
+            Token 仅保存在服务端
+          </span>
+          <span>
+            <Layers size={16} />
+            保留原图，不压缩画质
+          </span>
+          <span>
+            <Link size={16} />
+            一键生成多格式外链
+          </span>
+        </div>
         <div className="notice" role="status">
           {notice && (
             <>
@@ -490,23 +551,34 @@ function App() {
             </>
           )}
         </div>
-        {items.length > 0 && (
-          <section className="results" aria-labelledby="results-title">
-            <div className="section-heading">
-              <h2 id="results-title">上传记录</h2>
-              <button
-                className="clear-history"
-                aria-label="清空本地上传记录"
-                disabled={active}
-                onClick={() => {
-                  urls.current.forEach((url) => URL.revokeObjectURL(url));
-                  urls.current.clear();
-                  setItems([]);
-                }}
-              >
-                清空记录
-              </button>
+        <section className="results" aria-labelledby="results-title">
+          <div className="section-heading">
+            <div>
+              <h2 id="results-title">
+                上传记录 <span>{items.length.toString().padStart(2, "0")}</span>
+              </h2>
+              <p>记录仅保存在当前浏览器，清空记录不会删除云端图片。</p>
             </div>
+            <button
+              className="clear-history"
+              aria-label="清空本地上传记录"
+              disabled={active || !items.length}
+              onClick={() => {
+                urls.current.forEach((url) => URL.revokeObjectURL(url));
+                urls.current.clear();
+                setItems([]);
+              }}
+            >
+              清空记录
+            </button>
+          </div>
+          {!items.length ? (
+            <div className="empty">
+              <Image size={24} strokeWidth={1.5} aria-hidden="true" />
+              <p>还没有上传图片</p>
+              <span>从第一张图片开始，分享你的精彩。</span>
+            </div>
+          ) : (
             <div className="file-list">
               {items.map((item) => (
                 <article className="file-row" key={item.id}>
@@ -523,19 +595,31 @@ function App() {
                   <div className="file-body">
                     <div className="file-top">
                       <h3 title={item.name}>{item.name}</h3>
-                      {item.status !== "done" && (
-                        <span className={"file-status " + item.status}>
-                          {item.status === "error"
-                            ? "上传失败"
-                            : item.status === "queued"
-                              ? "等待上传"
-                              : (item.progress || 0) + "%"}
-                        </span>
-                      )}
+                      <span className={"file-status " + item.status}>
+                        {item.status === "done" ? (
+                          <>
+                            <Check size={13} />
+                            已完成
+                          </>
+                        ) : item.status === "error" ? (
+                          "上传失败"
+                        ) : item.status === "queued" ? (
+                          "等待上传"
+                        ) : (
+                          "上传中 " + (item.progress || 0) + "%"
+                        )}
+                      </span>
                     </div>
                     <div className="file-meta">
                       {bytes(item.size)}
-                      {item.status === "error" && <span>{item.error}</span>}
+                      <span>·</span>
+                      <span>
+                        {item.status === "error"
+                          ? item.error
+                          : item.status === "uploading" && item.progress >= 99
+                            ? "正在写入 Hugging Face…"
+                            : "原图存储"}
+                      </span>
                     </div>
                     {item.status === "uploading" ? (
                       <progress
@@ -578,9 +662,34 @@ function App() {
                 </article>
               ))}
             </div>
-          </section>
-        )}
+          )}
+          <div className="result-bottom">
+            <HardDrive size={14} aria-hidden="true" />
+            {items.filter((item) => item.status === "done").length} 张已完成
+            {active &&
+              ` · ${items.filter((item) => ["queued", "uploading"].includes(item.status)).length} 张处理中`}
+          </div>
+        </section>
+        <div className="policy">
+          <ShieldCheck size={15} aria-hidden="true" />
+          <p>
+            请勿上传违法、侵权或含有个人敏感信息的图片。拥有外链的人可查看图片，请谨慎分享。
+          </p>
+        </div>
       </main>
+      <footer>
+        <span className="footer-brand">
+          IMG <span>简单上传，自在分享。</span>
+        </span>
+        <span>
+          Powered by{" "}
+          <a href="https://huggingface.co" target="_blank" rel="noreferrer">
+            Hugging Face ↗
+          </a>
+          <i aria-hidden="true" />
+          50 MB / FILE
+        </span>
+      </footer>
       <dialog
         ref={viewer}
         className="viewer"
