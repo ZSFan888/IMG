@@ -5,11 +5,10 @@
   "observability": { "enabled": true },
   "compatibility_date": "2026-11-01",
   "workers_dev": true,
-  // Create a D1 database, then uncomment and fill in its actual ID.
-  // Its tables are initialized automatically on the first homepage visit.
-  // "d1_databases": [
-  //   { "binding": "DB", "database_name": "img-hf", "database_id": "YOUR_DATABASE_ID" }
-  // ],
+  // Keep runtime variables set in the Cloudflare dashboard across Git deploys.
+  "keep_vars": true,
+  // Inherit the dashboard's DB binding by name, or provision D1 if it is missing.
+  "d1_databases": [{ "binding": "DB" }],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -21,11 +20,6 @@
       "/api/*",
       "/file/*",
     ],
-  },
-  "vars": {
-    "HF_REPO": "your-username/image-bed",
-    "HF_REVISION": "main",
-    "HF_PRIVATE": "true",
   },
   "ratelimits": [
     {

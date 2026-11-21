@@ -17,13 +17,13 @@
 
 ## Cloudflare 部署（推荐）
 
-**通过 Cloudflare 官方网页部署时，请按 [Cloudflare 仪表盘部署指南](./docs/cloudflare-dashboard.md) 操作。** 指南包括 Hugging Face 准备、D1 创建和绑定、GitHub 私有仓库授权、构建设置、运行时密钥、首次自动建表、试传、自定义域名和故障排查。GitHub 网页可直接编辑部署配置；无需在本机运行 Wrangler。
+**按 [Cloudflare 仪表盘部署指南](./docs/cloudflare-dashboard.md) 操作即可全程在网页部署。** 在 Worker 的 **Bindings** 里选择 D1，绑定名填 `DB`，再到 **Settings → Builds → Connect** 连接 GitHub。不用复制数据库 ID、修改 `wrangler.jsonc` 或在本机运行 Wrangler。后续 GitHub 自动部署会沿用同一个 `DB` 绑定。
 
-部署参数：项目类型为 **Workers**，名称 `img-hf`，生产分支 `main`，根目录留空（仓库根目录），构建命令 `npm run build`，部署命令 `npx wrangler deploy`。图片上传使用 Worker 运行时的 `HF_TOKEN`、`UPLOAD_TOKEN` 和 [wrangler.jsonc](./wrangler.jsonc) 中的 `HF_REPO`。访问首页自动初始化已绑定的 D1 表结构，无需手动执行初始迁移。
+部署参数：项目类型为 **Workers**，名称 `img-hf`，生产分支 `main`，根目录留空（仓库根目录），构建命令 `npm run build`，部署命令 `npx wrangler deploy`。上传所需的 `HF_REPO`、`HF_TOKEN` 和 `UPLOAD_TOKEN` 都在 Worker 的 **Settings → Variables and Secrets** 设置。首次访问首页自动建表，无需手动执行 SQL。
 
 ### Wrangler 命令行（可选）
 
-安装 Node.js 22.12+。先创建 D1 数据库并在 `wrangler.jsonc` 中填入真实绑定信息和 Dataset 仓库名，格式见[部署指南](./docs/cloudflare-dashboard.md#2-创建并绑定-d1)。然后在项目目录运行：
+安装 Node.js 22.12+ 后，在项目目录运行以下命令。如果尚未绑定 `DB`，且登录账号有 D1 编辑权限，Wrangler 会创建并绑定数据库。要使用已有 D1，请先[在仪表盘选择它](./docs/cloudflare-dashboard.md#2-在仪表盘部署-worker-和绑定-d1)。部署后在仪表盘将 `HF_REPO` 设置为普通文本变量。
 
 ```powershell
 npm ci
@@ -33,7 +33,7 @@ npx wrangler secret put HF_TOKEN
 npx wrangler secret put UPLOAD_TOKEN
 ```
 
-要在本地运行 Cloudflare Worker，将 [.dev.vars.example](./.dev.vars.example) 复制为 `.dev.vars` 并填写凭据；仓库名等普通变量优先写在 `wrangler.jsonc`，不要保留相互冲突的本地值。启动后访问 Wrangler 显示的地址（通常为 `http://localhost:8787`），本地 D1 同样会自动建表。`npm run dev` 启动的是 Node 备用模式。
+要在本地运行 Cloudflare Worker，将 [.dev.vars.example](./.dev.vars.example) 复制为 `.dev.vars` 并填写凭据及 Dataset 路径。启动后访问 Wrangler 显示的地址（通常为 `http://localhost:8787`），本地 D1 同样会自动建表。`npm run dev` 启动的是 Node 备用模式。
 
 ```powershell
 Copy-Item .dev.vars.example .dev.vars
@@ -173,7 +173,7 @@ npm run build
 
 ## 故障排查
 
-- **未配置**：Cloudflare 部署检查[运行时密钥与仓库配置](./docs/cloudflare-dashboard.md#4-配置-worker-运行时密钥)；Node 模式检查 `.env` 中的 Token 和仓库名，修改后重启。
+- **未配置**：Cloudflare 部署检查[运行时变量和密钥](./docs/cloudflare-dashboard.md#4-配置-worker-运行时变量和密钥)；Node 模式检查 `.env` 中的 Token 和仓库名，修改后重启。
 - **401**：上传设置口令需与服务端 `UPLOAD_TOKEN` 一致。
 - **403 / 本机模式**：远程访问或代理部署需要设置上传口令。
 - **413**：文件超过 50 MiB，或者反向代理的请求体上限过小。
