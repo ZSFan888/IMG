@@ -56,14 +56,14 @@
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-仓库有管理 API 和后台组件，但生产前端尚未接入 `/admin` 页面，管理 API 写入的 D1 配置也不会接管上传；上传成功不会自动写入 D1 文件记录表。配置好 `HF_REPO` 和 `HF_TOKEN` 即可试传，无需先创建管理员。
+仓库有管理 API 和后台组件，但生产前端尚未接入 `/admin` 页面，管理 API 写入的 D1 配置也不会接管公开上传；配置好 `HF_REPO` 和 `HF_TOKEN` 即可试传，无需先创建管理员。上传成功后 Worker 会自动写入 `upload_records`，详见下面的验收步骤。
 
 升级已有部署时，可以在 **Variables and Secrets** 删除旧的 `UPLOAD_TOKEN`。任何能访问站点的访客都可以上传；如需限定访问范围，可在 Cloudflare Access 或网关中设置访问策略。
 
 ## 5. 首次访问与验收
 
 1. 打开上一步部署的 `workers.dev` 首页。首次请求会在已绑定的 D1 中创建所需的表、索引和默认设置，不会创建管理员，也不会覆盖已有数据。初始化不需要管理密钥；若 D1 初始化返回 `503`，检查绑定后刷新页面重试。
-2. 若想检查建表结果，在 **D1 SQL Database → 你绑定的数据库 → Console** 执行下面的只读查询，应看到 `admin_sessions`、`admin_users`、`files`、`site_settings` 和 `storage_configs`。这一步可以跳过，不影响部署。
+2. 若想检查建表结果，在 **D1 SQL Database → 你绑定的数据库 → Console** 执行下面的只读查询，应看到 `admin_sessions`、`admin_users`、`files`、`site_settings`、`storage_configs` 和 `upload_records`。这一步可以跳过，不影响部署。
 
    ```sql
    SELECT name FROM sqlite_master
