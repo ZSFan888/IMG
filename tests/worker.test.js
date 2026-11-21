@@ -148,9 +148,9 @@ test("Worker serves the SPA document for direct admin routes", async () => {
   assert.equal(head.status, 200);
   assert.equal(await head.text(), "");
   assert.deepEqual(assetRequests, [
-    { pathname: "/index.html", method: "GET" },
-    { pathname: "/index.html", method: "GET" },
-    { pathname: "/index.html", method: "HEAD" },
+    { pathname: "/", method: "GET" },
+    { pathname: "/", method: "GET" },
+    { pathname: "/", method: "HEAD" },
   ]);
 });
 

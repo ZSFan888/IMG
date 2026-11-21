@@ -483,13 +483,14 @@ export function createWorker(fetcher = fetch) {
         if (url.pathname.startsWith("/api/admin/"))
           return await handleAdmin(request, env);
         // The dashboard is a client-side route. Cloudflare Static Assets only
-        // knows about the generated index.html, so explicitly serve that
-        // document for direct /admin visits (including refreshes/bookmarks).
+        // knows about the generated root document. Fetching /index.html can be
+        // canonicalized to / by the asset layer, so fetch / while preserving
+        // the browser's current /admin URL.
         if (
           ["GET", "HEAD"].includes(request.method) &&
           ["/admin", "/admin/"].includes(url.pathname)
         ) {
-          const assetUrl = new URL("/index.html", request.url);
+          const assetUrl = new URL("/", request.url);
           return env.ASSETS.fetch(new Request(assetUrl, request));
         }
         if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);

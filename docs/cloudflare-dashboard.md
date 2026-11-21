@@ -41,14 +41,14 @@
 
 打开 **Workers & Pages → img-hf → Settings → Variables and Secrets（变量和密钥）→ Add（添加）**，按表填写前两项，最后点击 **Deploy** 生效。后续 GitHub 构建会保留这些运行时设置。**Build variables and secrets** 仅供构建进程使用。
 
-| 名称                | 类型             | 填写内容                                                                                                                                        |
-| ------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HF_REPO`           | Text（普通文本） | 必填。填写实际 Dataset 路径，例如 `owner/image-bed`。                                                                                           |
-| `HF_TOKEN`          | Secret（密钥）   | 必填。第 1 节取得的 Hugging Face Dataset Token。                                                                                                |
-| `HF_REVISION`       | Text             | 可选。默认 `main`；改用其他分支前先在 Hugging Face 创建它。                                                                                     |
-| `HF_PRIVATE`        | Text             | 可选。默认 `true`，仅影响 Worker 自动创建的 Dataset。                                                                                           |
-| `ENCRYPTION_KEY`    | Secret           | 管理后台必填。32 个随机字节的标准 Base64 文本，通常 44 个字符并以 `=` 结尾。粘贴时不带引号或换行；修改可能导致旧配置无法读取。               |
-| `ADMIN_SETUP_TOKEN` | Secret           | 首次在 `/admin` 创建管理员时必填。使用单独生成的强随机令牌。                                                                                    |
+| 名称                | 类型             | 填写内容                                                                                                                       |
+| ------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `HF_REPO`           | Text（普通文本） | 必填。填写实际 Dataset 路径，例如 `owner/image-bed`。                                                                          |
+| `HF_TOKEN`          | Secret（密钥）   | 必填。第 1 节取得的 Hugging Face Dataset Token。                                                                               |
+| `HF_REVISION`       | Text             | 可选。默认 `main`；改用其他分支前先在 Hugging Face 创建它。                                                                    |
+| `HF_PRIVATE`        | Text             | 可选。默认 `true`，仅影响 Worker 自动创建的 Dataset。                                                                          |
+| `ENCRYPTION_KEY`    | Secret           | 管理后台必填。32 个随机字节的标准 Base64 文本，通常 44 个字符并以 `=` 结尾。粘贴时不带引号或换行；修改可能导致旧配置无法读取。 |
+| `ADMIN_SETUP_TOKEN` | Secret           | 首次在 `/admin` 创建管理员时必填。使用单独生成的强随机令牌。                                                                   |
 
 如果本机有 Node.js，可用以下命令生成管理 API 所需的加密密钥；只将结果填到 `ENCRYPTION_KEY`，不要提交到仓库：
 
@@ -81,7 +81,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 7. 每次上传成功提交到 Hugging Face 后，Worker 会把公开上传记录写入绑定的 D1 `upload_records` 表，包含随机 ID、文件路径、原文件名、大小、类型、创建时间和 Cloudflare 提供的访客 IP。Token 不会写入 D1；如果 D1 临时不可用，文件仍保持上传成功。首次首页访问会自动创建该表，已有数据库不会被清空。
 8. 批量上传时，可用“重试失败项”重新加入失败的文件，已完成的文件不会再次上传；“取消未完成”会中止当前请求并移除等待项，保留已完成和已失败的记录。“清除已完成”只收起本次上传的成功结果，历史记录仍然保留。取消请求不保证撤销已完成的云端提交。
 9. 历史记录弹窗支持搜索文件名，并选择“全部文件”“图片”或“其他文件”。搜索忽略大小写与首尾空格，可和类型筛选组合使用；无匹配结果时点击“重置筛选”。筛选仅影响当前浏览器中的显示，无需增加 Cloudflare 变量、D1 表或绑定，也不会公开 D1 中其他访客的上传记录。
-10. 如果已经配置 `ENCRYPTION_KEY`、`ADMIN_SETUP_TOKEN` 并完成管理员初始化，可打开 `https://你的域名/admin`。Worker 会把 `/admin` 与 `/admin/` 映射到前端应用入口，所以直接访问或刷新都能进入管理后台。若看到 404，先在 **Deployments → View build history** 确认最新 GitHub 构建已经成功，再检查当前 Worker 是否绑定名称为 `DB` 的 D1。管理后台的“文件记录”支持按文件名搜索、图片 / 其他文件筛选和分页；筛选只查询 D1 中的上传元数据，不会删除 Hugging Face 文件。输入新的 HF Token 后点击“保存配置”会加密保存，页面不会回显旧 Token。
+10. 如果已经配置 `ENCRYPTION_KEY`、`ADMIN_SETUP_TOKEN` 并完成管理员初始化，可打开 `https://你的域名/admin`。Worker 会把 `/admin` 与 `/admin/` 映射到前端应用入口，Static Assets 也启用了 SPA 回退，所以直接访问或刷新都能保持在管理后台地址。若看到首页，先在 **Deployments → View build history** 确认最新 GitHub 构建已经成功（本项目使用根文档响应，避免 `/index.html` 被 Cloudflare 规范化重定向到 `/`），再检查当前 Worker 是否绑定名称为 `DB` 的 D1。管理后台的“文件记录”支持按文件名搜索、图片 / 其他文件筛选和分页；筛选只查询 D1 中的上传元数据，不会删除 Hugging Face 文件。输入新的 HF Token 后点击“保存配置”会加密保存，页面不会回显旧 Token。
 11. 管理后台统计卡片会显示全部文件数 / 容量，以及按 Cloudflare Worker 所在 UTC 日期计算的今日上传数量 / 容量。文件记录还可以按最新、最早、文件最大或文件最小排序。
 
 ## 6. 自定义域名与后续更新
