@@ -49,7 +49,14 @@ async function mockAdmin(page, options = {}) {
     if (endpoint === "settings")
       return route.fulfill({ json: initialSettings });
     if (endpoint === "stats")
-      return route.fulfill({ json: { totalFiles: 1, totalBytes: 2048 } });
+      return route.fulfill({
+        json: {
+          totalFiles: 1,
+          totalBytes: 2048,
+          todayFiles: 1,
+          todayBytes: 2048,
+        },
+      });
     if (endpoint === "files") {
       const query = url.searchParams.get("q")?.toLowerCase() || "";
       const type = url.searchParams.get("type") || "all";

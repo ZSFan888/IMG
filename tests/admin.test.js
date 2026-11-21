@@ -528,6 +528,8 @@ test("encrypted credentials use fresh IVs and archived repository config serves 
   assert.deepEqual((await call(e, "/api/admin/stats", { cookie })).data, {
     totalFiles: 1,
     totalBytes: 42,
+    todayFiles: 0,
+    todayBytes: 0,
   });
   assert.equal(
     (await call(e, "/api/admin/files?page=2&pageSize=1", { cookie })).data.files
@@ -607,6 +609,7 @@ test("settings and pagination validation fail without changing current config", 
     "pageSize=0",
     "page=9007199254740993",
     "type=unknown",
+    "sort=unknown",
     "q=" + "x".repeat(101),
   ])
     assert.equal(

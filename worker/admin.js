@@ -323,6 +323,14 @@ export async function handleAdmin(request, env) {
       const type = url.searchParams.get("type") || "all";
       if (!["all", "images", "files"].includes(type))
         fail(400, "文件类型筛选无效");
+      const sort = url.searchParams.get("sort") || "newest";
+      const orderBy = {
+        newest: "created_at DESC, id DESC",
+        oldest: "created_at ASC, id ASC",
+        largest: "size DESC, created_at DESC, id DESC",
+        smallest: "size ASC, created_at DESC, id DESC",
+      }[sort];
+      if (!orderBy) fail(400, "排序方式无效");
       const conditions = [],
         bindings = [];
       if (query.trim()) {
@@ -340,7 +348,9 @@ export async function handleAdmin(request, env) {
           .prepare(
             "SELECT id, name, size, type, path, created_at AS createdAt, upload_ip AS uploadIp FROM files" +
               where +
-              " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+              " ORDER BY " +
+              orderBy +
+              " LIMIT ? OFFSET ?",
           )
           .bind(...listBindings),
         db
@@ -363,12 +373,16 @@ export async function handleAdmin(request, env) {
     if (path === "/api/admin/stats" && method === "GET") {
       const row = await db
         .prepare(
-          "SELECT COUNT(*) AS totalFiles, COALESCE(SUM(size), 0) AS totalBytes FROM files",
+          "SELECT COUNT(*) AS totalFiles, COALESCE(SUM(size), 0) AS totalBytes, " +
+            "SUM(CASE WHEN created_at >= date('now') THEN 1 ELSE 0 END) AS todayFiles, " +
+            "COALESCE(SUM(CASE WHEN created_at >= date('now') THEN size ELSE 0 END), 0) AS todayBytes FROM files",
         )
         .first();
       return json({
         totalFiles: Number(row.totalFiles),
         totalBytes: Number(row.totalBytes),
+        todayFiles: Number(row.todayFiles),
+        todayBytes: Number(row.todayBytes),
       });
     }
     const known = [

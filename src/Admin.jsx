@@ -75,6 +75,7 @@ export default function Admin() {
   const [records, setRecords] = useState({ files: [], total: 0, page: 1 });
   const [fileQuery, setFileQuery] = useState("");
   const [fileType, setFileType] = useState("all");
+  const [fileSort, setFileSort] = useState("newest");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
@@ -144,7 +145,13 @@ export default function Admin() {
     heading.current?.focus();
   }, [session?.authenticated, session?.needsSetup]);
   const load = useCallback(
-    async (page = 1, includeSettings = false, query = "", type = "all") => {
+    async (
+      page = 1,
+      includeSettings = false,
+      query = "",
+      type = "all",
+      sort = "newest",
+    ) => {
       const current = generation.current;
       setLoading(true);
       setError("");
@@ -157,6 +164,7 @@ export default function Admin() {
                 pageSize: String(PAGE_SIZE),
                 ...(query.trim() ? { q: query.trim() } : {}),
                 ...(type !== "all" ? { type } : {}),
+                ...(sort !== "newest" ? { sort } : {}),
               }),
           ),
           api("stats"),
@@ -184,9 +192,12 @@ export default function Admin() {
   }, [session?.authenticated, load]);
   useEffect(() => {
     if (!session?.authenticated) return;
-    const timer = setTimeout(() => load(1, false, fileQuery, fileType), 250);
+    const timer = setTimeout(
+      () => load(1, false, fileQuery, fileType, fileSort),
+      250,
+    );
     return () => clearTimeout(timer);
-  }, [fileQuery, fileType]);
+  }, [fileQuery, fileType, fileSort]);
   async function submitAuth(event) {
     event.preventDefault();
     setAuthError("");
@@ -452,6 +463,25 @@ export default function Admin() {
               </article>
               <article className="admin-stat">
                 <span className="admin-stat-icon">
+                  <FileImage size={20} aria-hidden="true" />
+                </span>
+                <div>
+                  <p>今日上传</p>
+                  <strong>{stats ? stats.todayFiles : "—"}</strong>
+                  <span> 个文件</span>
+                </div>
+              </article>
+              <article className="admin-stat">
+                <span className="admin-stat-icon">
+                  <HardDrive size={20} aria-hidden="true" />
+                </span>
+                <div>
+                  <p>今日容量</p>
+                  <strong>{stats ? bytes(stats.todayBytes) : "—"}</strong>
+                </div>
+              </article>
+              <article className="admin-stat">
+                <span className="admin-stat-icon">
                   <HardDrive size={20} aria-hidden="true" />
                 </span>
                 <div>
@@ -553,7 +583,7 @@ export default function Admin() {
                 <button
                   className="admin-button admin-secondary"
                   onClick={() =>
-                    load(records.page, !settings, fileQuery, fileType)
+                    load(records.page, !settings, fileQuery, fileType, fileSort)
                   }
                   disabled={loading || saving}
                 >
@@ -584,12 +614,26 @@ export default function Admin() {
                     <option value="files">其他文件</option>
                   </select>
                 </label>
-                {(fileQuery || fileType !== "all") && (
+                <label>
+                  <span>排序</span>
+                  <select
+                    aria-label="文件排序"
+                    value={fileSort}
+                    onChange={(event) => setFileSort(event.target.value)}
+                  >
+                    <option value="newest">最新上传</option>
+                    <option value="oldest">最早上传</option>
+                    <option value="largest">文件最大</option>
+                    <option value="smallest">文件最小</option>
+                  </select>
+                </label>
+                {(fileQuery || fileType !== "all" || fileSort !== "newest") && (
                   <button
                     className="admin-button admin-secondary admin-filter-reset"
                     onClick={() => {
                       setFileQuery("");
                       setFileType("all");
+                      setFileSort("newest");
                     }}
                   >
                     重置筛选
@@ -679,7 +723,13 @@ export default function Admin() {
                     aria-label="上一页"
                     disabled={loading || records.page <= 1}
                     onClick={() =>
-                      load(records.page - 1, false, fileQuery, fileType)
+                      load(
+                        records.page - 1,
+                        false,
+                        fileQuery,
+                        fileType,
+                        fileSort,
+                      )
                     }
                   >
                     <ChevronLeft size={16} aria-hidden="true" />
@@ -692,7 +742,13 @@ export default function Admin() {
                       loading || records.page * PAGE_SIZE >= records.total
                     }
                     onClick={() =>
-                      load(records.page + 1, false, fileQuery, fileType)
+                      load(
+                        records.page + 1,
+                        false,
+                        fileQuery,
+                        fileType,
+                        fileSort,
+                      )
                     }
                   >
                     下一页
