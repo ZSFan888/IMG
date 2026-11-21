@@ -9,6 +9,7 @@ import {
   getRecordedUpload,
 } from "./db.js";
 import { handleAdmin } from "./admin.js";
+import { createImageCounter } from "../shared/storage-stats.js";
 const MAX = 50 * 1024 * 1024;
 const NORMAL_MAX = 512 * 1024;
 const encoder = new TextEncoder();
@@ -322,7 +323,7 @@ function metadata(p) {
     createdAt: p.createdAt,
   };
 }
-async function commit(p, c, fetcher, content) {
+async function commit(p, c, fetcher, imageCounter, content) {
   const file = content
     ? {
         key: "file",
@@ -346,6 +347,7 @@ async function commit(p, c, fetcher, content) {
       fetcher,
     ),
   );
+  imageCounter.invalidate();
   return json(metadata(p), 201);
 }
 // Validate LFS object size and first bytes at the provider before committing a signed ticket.
@@ -442,6 +444,7 @@ async function proxy(request, c, fetcher) {
   fail(502, "图片重定向次数过多");
 }
 export function createWorker(fetcher = fetch) {
+  const imageCounter = createImageCounter(fetcher);
   return {
     async fetch(request, env) {
       const url = new URL(request.url),
@@ -460,6 +463,11 @@ export function createWorker(fetcher = fetch) {
             configured: configured(c),
             maxFileSize: MAX,
             uploadMode: "direct-lfs",
+          });
+        if (url.pathname === "/api/stats" && request.method === "GET")
+          return json({
+            imageCount: configured(c) ? await imageCounter.read(c) : null,
+            visitorIp: request.headers.get("CF-Connecting-IP"),
           });
         if (
           url.pathname.startsWith("/file/") &&
@@ -576,7 +584,7 @@ export function createWorker(fetcher = fetch) {
           if (content.length !== p.size || (await sha(content)) !== p.sha256)
             fail(400, "文件大小或哈希不匹配");
           imageType(content);
-          return await commit(p, c, fetcher, content);
+          return await commit(p, c, fetcher, imageCounter, content);
         }
         const body = await bodyJson(request),
           p = await verify(body.ticket, c);
@@ -616,7 +624,7 @@ export function createWorker(fetcher = fetch) {
           return json({ success: true });
         }
         await verifyObject(p, c, fetcher);
-        return await commit(p, c, fetcher);
+        return await commit(p, c, fetcher, imageCounter);
       } catch (error) {
         return json(
           {

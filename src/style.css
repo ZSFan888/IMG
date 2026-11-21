@@ -167,6 +167,29 @@ main {
   margin: 14px 0 0;
   color: var(--muted);
 }
+.site-stats {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 20px;
+  margin: 12px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.site-stats > div {
+  display: flex;
+  gap: 7px;
+  min-width: 0;
+}
+.site-stats dt {
+  flex-shrink: 0;
+}
+.site-stats dd {
+  margin: 0;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
 .results {
   margin-top: 24px;
   border-radius: 12px;
@@ -529,6 +552,8 @@ dialog::backdrop {
   .upload-panel,
   .upload-symbol,
   .upload-meta,
+  .site-stats,
+  .site-stats dd,
   .primary,
   .results,
   .section-heading,

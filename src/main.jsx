@@ -137,6 +137,7 @@ function App() {
   const [items, setItems] = useState(loadHistory),
     [config, setConfig] = useState(null),
     [configError, setConfigError] = useState(""),
+    [stats, setStats] = useState(null),
     [drag, setDrag] = useState(false),
     [notice, setNotice] = useState(""),
     [theme, setTheme] = useState(
@@ -145,10 +146,25 @@ function App() {
     [preview, setPreview] = useState(null);
   const input = useRef(),
     viewer = useRef(),
+    statsRequest = useRef(),
     requests = useRef(new Map()),
     queue = useRef([]),
     running = useRef(false),
     urls = useRef(new Set());
+  function refreshStats() {
+    statsRequest.current?.abort();
+    const controller = new AbortController();
+    statsRequest.current = controller;
+    fetch("/api/stats", { signal: controller.signal, cache: "no-store" })
+      .then((r) => {
+        if (!r.ok) throw Error();
+        return r.json();
+      })
+      .then((data) => {
+        if (!controller.signal.aborted) setStats(data);
+      })
+      .catch(() => {});
+  }
   const refresh = () => {
     setConfigError("");
     fetch("/api/config")
@@ -161,7 +177,9 @@ function App() {
   };
   useEffect(() => {
     refresh();
+    refreshStats();
     return () => {
+      statsRequest.current?.abort();
       queue.current = [];
       requests.current.forEach((r) => r.abort());
       urls.current.forEach((u) => URL.revokeObjectURL(u));
@@ -193,13 +211,15 @@ function App() {
   async function drain() {
     if (running.current) return;
     running.current = true;
+    let uploaded = false;
     try {
       while (queue.current.length) {
         const item = queue.current.shift();
-        await upload(item);
+        if (await upload(item)) uploaded = true;
       }
     } finally {
       running.current = false;
+      if (uploaded) refreshStats();
     }
   }
   async function upload(item) {
@@ -220,6 +240,7 @@ function App() {
             progress: 100,
             file: undefined,
           });
+          return true;
         }
       } catch (error) {
         if (!controller.signal.aborted && error.name !== "AbortError") {
@@ -242,9 +263,9 @@ function App() {
             progress: Math.min(99, Math.round((e.loaded / e.total) * 100)),
           });
       };
-      const finish = () => {
+      const finish = (uploaded = false) => {
         requests.current.delete(item.id);
-        resolve();
+        resolve(uploaded);
       };
       xhr.onload = () => {
         try {
@@ -263,10 +284,11 @@ function App() {
             progress: 100,
             file: undefined,
           });
+          finish(true);
         } catch (e) {
           update(item.id, { status: "error", error: e.message });
+          finish();
         }
-        finish();
       };
       xhr.onerror = () => {
         update(item.id, { status: "error", error: "网络连接失败，请重试" });
@@ -279,7 +301,7 @@ function App() {
         });
         finish();
       };
-      xhr.onabort = finish;
+      xhr.onabort = () => finish();
       const form = new FormData();
       form.append("file", item.file);
       try {
@@ -441,6 +463,20 @@ function App() {
             {drag ? "松开即可上传" : "支持拖拽和粘贴 · 单张最多 50 MB"}
           </p>
         </section>
+        <dl className="site-stats">
+          <div>
+            <dt>已存储</dt>
+            <dd>
+              {Number.isSafeInteger(stats?.imageCount)
+                ? `${stats.imageCount.toLocaleString("zh-CN")} 张`
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>当前 IP</dt>
+            <dd>{stats?.visitorIp || "—"}</dd>
+          </div>
+        </dl>
         <div className="notice" role="status">
           {notice && (
             <>

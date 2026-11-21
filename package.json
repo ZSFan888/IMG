@@ -15,8 +15,8 @@
     "cf:types": "wrangler types",
     "test": "npm run build && node --test tests/*.test.js",
     "test:ui": "playwright test",
-    "format": "prettier --write src server worker tests index.html vite.config.js playwright.config.js wrangler.jsonc",
-    "format:check": "prettier --check src server worker tests index.html vite.config.js playwright.config.js wrangler.jsonc"
+    "format": "prettier --write src server shared worker tests index.html vite.config.js playwright.config.js wrangler.jsonc",
+    "format:check": "prettier --check src server shared worker tests index.html vite.config.js playwright.config.js wrangler.jsonc"
   },
   "dependencies": {
     "@huggingface/hub": "^2.8.1",

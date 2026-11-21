@@ -107,6 +107,54 @@ test("Worker serves assets and safe config and fails closed without the storage 
   );
   assert.equal(denied.status, 503);
 });
+
+test("site stats count stored images across pages and return only the requesting IP", async () => {
+  const tree = "https://huggingface.co/api/datasets/owner/images/tree/main";
+  let requests = 0;
+  const worker = createWorker(async (url, init) => {
+    requests++;
+    assert.equal(init.headers.Authorization, "Bearer hf-secret");
+    assert.equal(init.redirect, "manual");
+    if (url === tree + "?recursive=true&expand=false") {
+      return Response.json(
+        [
+          { type: "file", path: "2025/04/19/old.png" },
+          { type: "file", path: "README.md" },
+          { type: "directory", path: "folder.png" },
+        ],
+        { headers: { Link: `<${tree}?cursor=second>; rel="next"` } },
+      );
+    }
+    assert.equal(url, tree + "?cursor=second");
+    return Response.json([{ type: "file", path: "nested/older.JPG" }]);
+  });
+  for (const ip of ["203.0.113.10", "2001:db8::2"]) {
+    const res = await worker.fetch(
+      new Request("https://img.example/api/stats", {
+        headers: { "CF-Connecting-IP": ip, "X-Forwarded-For": "192.0.2.9" },
+      }),
+      env,
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get("Cache-Control"), "no-store");
+    assert.deepEqual(await res.json(), { imageCount: 2, visitorIp: ip });
+  }
+  assert.equal(requests, 2);
+});
+
+test("site stats still return the visitor IP if the storage list fails", async () => {
+  const worker = createWorker(async () => new Response(null, { status: 403 }));
+  const res = await worker.fetch(
+    new Request("https://img.example/api/stats", {
+      headers: { "CF-Connecting-IP": "203.0.113.10" },
+    }),
+    env,
+  );
+  assert.deepEqual(await res.json(), {
+    imageCount: null,
+    visitorIp: "203.0.113.10",
+  });
+});
 test("Worker issues signed LFS tickets then validates actual object before commit", async () => {
   const f = fixture(),
     prepared = await f.call("/api/upload/prepare", await info());

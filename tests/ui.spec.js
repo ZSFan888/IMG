@@ -23,6 +23,9 @@ async function mockConfig(page) {
 async function openApp(page, initScript) {
   if (initScript) await page.addInitScript(initScript);
   await mockConfig(page);
+  await page.route("**/api/stats", (route) =>
+    route.fulfill({ json: { imageCount: 28, visitorIp: "2001:db8::2" } }),
+  );
   await page.route("**/file/**", (route) =>
     route.fulfill({
       status: 200,
@@ -63,6 +66,8 @@ test.describe("IMG image hosting UI", () => {
     );
     await page.reload();
     await expect(page.getByRole("button", { name: "选择图片" })).toBeEnabled();
+    await expect(page.locator(".site-stats")).toContainText("28 张");
+    await expect(page.locator(".site-stats")).toContainText("2001:db8::2");
     let prepared = false,
       uploaded = false;
     await page.route("**/api/upload/prepare", (route) => {
@@ -89,12 +94,16 @@ test.describe("IMG image hosting UI", () => {
     await page.route("**/api/upload/commit", (route) =>
       route.fulfill({ status: 201, json: successPayload("cloudflare.png") }),
     );
+    await page.route("**/api/stats", (route) =>
+      route.fulfill({ json: { imageCount: 29, visitorIp: "2001:db8::2" } }),
+    );
     await page.locator("input[type=file]").setInputFiles({
       name: "cloudflare.png",
       mimeType: "image/png",
       buffer: png(),
     });
     await expect(page.locator(".file-row .link-field")).toHaveCount(4);
+    await expect(page.locator(".site-stats")).toContainText("29 张");
     expect(prepared && uploaded).toBe(true);
   });
 

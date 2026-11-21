@@ -109,6 +109,29 @@ test("GET /api/config publishes safe public config only", async (t) => {
   assert.equal(JSON.stringify(response.body).includes("secret"), false);
 });
 
+test("Node site stats refresh after upload and ignore untrusted forwarding headers", async (t) => {
+  const f = await fixture({
+    huggingFaceOptions: {
+      fetchImpl: async () =>
+        Response.json([
+          { type: "file", path: "previous.png" },
+          ...Array.from(f.stored.keys(), (path) => ({ type: "file", path })),
+        ]),
+    },
+  });
+  t.after(f.close);
+  const stats = () =>
+    call(f, "/api/stats", { headers: { "X-Forwarded-For": "203.0.113.10" } });
+  const before = await stats();
+  assert.equal(before.headers.get("cache-control"), "no-store");
+  assert.deepEqual(before.body, { imageCount: 1, visitorIp: "127.0.0.1" });
+  assert.equal((await postImage(f)).status, 201);
+  assert.deepEqual((await stats()).body, {
+    imageCount: 2,
+    visitorIp: "127.0.0.1",
+  });
+});
+
 test("uploads verified raster bytes and returns relative proxy URL", async (t) => {
   const f = await fixture();
   t.after(f.close);

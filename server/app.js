@@ -2,11 +2,13 @@ import express from "express";
 import multer from "multer";
 import { fileTypeFromFile } from "file-type";
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mkdir, rm } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { createHuggingFaceStorage } from "./huggingface.js";
+import { createImageCounter } from "../shared/storage-stats.js";
 
 export const MAX_FILE_SIZE = 50 * 1024 * 1024;
 const IMAGE_MIMES = new Set([
@@ -67,6 +69,9 @@ export function createApp(options = {}) {
   const storage =
     options.storage ??
     createHuggingFaceStorage(config, options.huggingFaceOptions);
+  const imageCounter = createImageCounter(
+    options.huggingFaceOptions?.fetchImpl,
+  );
   const tmpRoot = options.tempDir ?? path.join(tmpdir(), "img-hf-uploads");
   const maxFileSize = options.maxFileSize ?? MAX_FILE_SIZE;
   const maxConcurrentUploads = options.maxConcurrentUploads ?? 4;
@@ -74,6 +79,7 @@ export function createApp(options = {}) {
   let activeUploads = 0;
   const app = express();
   app.disable("x-powered-by");
+  if (env.TRUST_PROXY) app.set("trust proxy", env.TRUST_PROXY);
 
   const rateWindowMs = options.rateWindowMs ?? 60_000;
   const rateLimit = options.rateLimit ?? 30;
@@ -106,6 +112,13 @@ export function createApp(options = {}) {
       maxFileSize,
     }),
   );
+  app.get("/api/stats", async (req, res) => {
+    const ip = req.ip?.replace(/^::ffff:(?=\d+\.)/i, "");
+    res.set("Cache-Control", "no-store").json({
+      imageCount: validStorage ? await imageCounter.read(config) : null,
+      visitorIp: isIP(ip || "") ? ip : null,
+    });
+  });
 
   const validateUploadRequest = (req, res, next) => {
     const origin = req.get("origin");
@@ -193,6 +206,7 @@ export function createApp(options = {}) {
                 type: detected.mime,
                 signal: controller.signal,
               });
+              imageCounter.invalidate();
               controller.signal.throwIfAborted();
             } catch (error) {
               error.status = controller.signal.aborted ? 504 : 502;

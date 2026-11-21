@@ -75,6 +75,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 
 3. 在浏览器访问同一域名的 `/api/config`，应返回 JSON，其中 `configured` 为 `true`，`uploadMode` 为 `direct-lfs`，`maxFileSize` 为 `52428800`。`configured: true` 仅说明参数齐全且格式有效，不能验证 Hugging Face Token 权限。
 4. 返回首页，直接选择一张小 PNG 或 JPG（建议低于 512 KiB），上传成功后在新窗口打开复制的图片外链。确认能看到原图，也可以在 Hugging Face 的 Dataset 文件列表核对。若需要验证大图直传，再传一张超过 512 KiB 且不超过 50 MiB 的测试图，确认 Dataset 对该文件使用 LFS。
+5. 上传区下方会显示当前 Dataset 分支的图片总数和当前访客 IP，无需新增绑定或变量。仓库中已有的图片也计入总数。若图片总数显示 `—`，请检查 Dataset 是否已创建，以及 Token 是否有读取权限。
 
 ## 6. 自定义域名与后续更新
 
