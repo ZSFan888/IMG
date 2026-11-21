@@ -482,6 +482,16 @@ export function createWorker(fetcher = fetch) {
           return await proxy(request, c, fetcher);
         if (url.pathname.startsWith("/api/admin/"))
           return await handleAdmin(request, env);
+        // The dashboard is a client-side route. Cloudflare Static Assets only
+        // knows about the generated index.html, so explicitly serve that
+        // document for direct /admin visits (including refreshes/bookmarks).
+        if (
+          ["GET", "HEAD"].includes(request.method) &&
+          ["/admin", "/admin/"].includes(url.pathname)
+        ) {
+          const assetUrl = new URL("/index.html", request.url);
+          return env.ASSETS.fetch(new Request(assetUrl, request));
+        }
         if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
         if (request.method !== "POST")
           return json({ error: "Method not allowed" }, 405);

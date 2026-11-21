@@ -113,6 +113,47 @@ test("Worker serves assets and safe config and fails closed without the storage 
   assert.equal(denied.status, 503);
 });
 
+test("Worker serves the SPA document for direct admin routes", async () => {
+  const assetRequests = [];
+  const worker = createWorker();
+  const assets = {
+    fetch: async (request) => {
+      assetRequests.push({
+        pathname: new URL(request.url).pathname,
+        method: request.method,
+      });
+      return new Response(
+        request.method === "HEAD" ? null : "<html>admin app</html>",
+        {
+          status: 200,
+          headers: { "Content-Type": "text/html" },
+        },
+      );
+    },
+  };
+  const runtime = { ...env, ASSETS: assets };
+
+  for (const pathname of ["/admin", "/admin/"]) {
+    const response = await worker.fetch(
+      new Request("https://img.example" + pathname),
+      runtime,
+    );
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "<html>admin app</html>");
+  }
+  const head = await worker.fetch(
+    new Request("https://img.example/admin", { method: "HEAD" }),
+    runtime,
+  );
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), "");
+  assert.deepEqual(assetRequests, [
+    { pathname: "/index.html", method: "GET" },
+    { pathname: "/index.html", method: "GET" },
+    { pathname: "/index.html", method: "HEAD" },
+  ]);
+});
+
 test("site stats count mixed files across pages excluding repository metadata and return only the requesting IP", async () => {
   const tree = "https://huggingface.co/api/datasets/owner/images/tree/main";
   let requests = 0;

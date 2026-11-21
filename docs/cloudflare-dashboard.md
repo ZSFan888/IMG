@@ -47,8 +47,8 @@
 | `HF_TOKEN`          | Secret（密钥）   | 必填。第 1 节取得的 Hugging Face Dataset Token。                                                                                                |
 | `HF_REVISION`       | Text             | 可选。默认 `main`；改用其他分支前先在 Hugging Face 创建它。                                                                                     |
 | `HF_PRIVATE`        | Text             | 可选。默认 `true`，仅影响 Worker 自动创建的 Dataset。                                                                                           |
-| `ENCRYPTION_KEY`    | Secret           | 可选，使用 D1 管理 API 时必填。32 个随机字节的标准 Base64 文本，通常 44 个字符并以 `=` 结尾。粘贴时不带引号或换行；修改可能导致旧配置无法读取。 |
-| `ADMIN_SETUP_TOKEN` | Secret           | 可选，首次通过 API 创建管理员时必填。使用单独生成的强随机令牌。                                                                                 |
+| `ENCRYPTION_KEY`    | Secret           | 管理后台必填。32 个随机字节的标准 Base64 文本，通常 44 个字符并以 `=` 结尾。粘贴时不带引号或换行；修改可能导致旧配置无法读取。               |
+| `ADMIN_SETUP_TOKEN` | Secret           | 首次在 `/admin` 创建管理员时必填。使用单独生成的强随机令牌。                                                                                    |
 
 如果本机有 Node.js，可用以下命令生成管理 API 所需的加密密钥；只将结果填到 `ENCRYPTION_KEY`，不要提交到仓库：
 
@@ -56,7 +56,7 @@
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-仓库有管理 API 和后台组件，但生产前端尚未接入 `/admin` 页面，管理 API 写入的 D1 配置也不会接管公开上传；配置好 `HF_REPO` 和 `HF_TOKEN` 即可试传，无需先创建管理员。上传成功后 Worker 会自动写入 `upload_records`，详见下面的验收步骤。
+管理后台使用 D1 保存管理员会话和上传记录。首次打开 `/admin` 时，页面会要求输入 `ADMIN_SETUP_TOKEN` 并设置管理员密码；创建完成后使用管理员密码登录。`ENCRYPTION_KEY` 与 `ADMIN_SETUP_TOKEN` 均需在 **Settings → Variables and Secrets** 添加为 Secret，并在保存后重新部署。公开上传仍读取 `HF_REPO` 和 `HF_TOKEN` 运行时变量，因此可以先完成这两个变量的配置并直接试传，无需先创建管理员。上传成功后 Worker 会自动写入 `upload_records`，详见下面的验收步骤。
 
 升级已有部署时，可以在 **Variables and Secrets** 删除旧的 `UPLOAD_TOKEN`。任何能访问站点的访客都可以上传；如需限定访问范围，可在 Cloudflare Access 或网关中设置访问策略。
 
@@ -81,7 +81,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 7. 每次上传成功提交到 Hugging Face 后，Worker 会把公开上传记录写入绑定的 D1 `upload_records` 表，包含随机 ID、文件路径、原文件名、大小、类型、创建时间和 Cloudflare 提供的访客 IP。Token 不会写入 D1；如果 D1 临时不可用，文件仍保持上传成功。首次首页访问会自动创建该表，已有数据库不会被清空。
 8. 批量上传时，可用“重试失败项”重新加入失败的文件，已完成的文件不会再次上传；“取消未完成”会中止当前请求并移除等待项，保留已完成和已失败的记录。“清除已完成”只收起本次上传的成功结果，历史记录仍然保留。取消请求不保证撤销已完成的云端提交。
 9. 历史记录弹窗支持搜索文件名，并选择“全部文件”“图片”或“其他文件”。搜索忽略大小写与首尾空格，可和类型筛选组合使用；无匹配结果时点击“重置筛选”。筛选仅影响当前浏览器中的显示，无需增加 Cloudflare 变量、D1 表或绑定，也不会公开 D1 中其他访客的上传记录。
-10. 如果已经配置 `ENCRYPTION_KEY`、`ADMIN_SETUP_TOKEN` 并完成管理员初始化，可打开 `https://你的域名/admin`。管理后台的“文件记录”支持按文件名搜索、图片 / 其他文件筛选和分页；筛选只查询 D1 中的上传元数据，不会删除 Hugging Face 文件。输入新的 HF Token 后点击“保存配置”会加密保存，页面不会回显旧 Token。
+10. 如果已经配置 `ENCRYPTION_KEY`、`ADMIN_SETUP_TOKEN` 并完成管理员初始化，可打开 `https://你的域名/admin`。Worker 会把 `/admin` 与 `/admin/` 映射到前端应用入口，所以直接访问或刷新都能进入管理后台。若看到 404，先在 **Deployments → View build history** 确认最新 GitHub 构建已经成功，再检查当前 Worker 是否绑定名称为 `DB` 的 D1。管理后台的“文件记录”支持按文件名搜索、图片 / 其他文件筛选和分页；筛选只查询 D1 中的上传元数据，不会删除 Hugging Face 文件。输入新的 HF Token 后点击“保存配置”会加密保存，页面不会回显旧 Token。
 11. 管理后台统计卡片会显示全部文件数 / 容量，以及按 Cloudflare Worker 所在 UTC 日期计算的今日上传数量 / 容量。文件记录还可以按最新、最早、文件最大或文件最小排序。
 
 ## 6. 自定义域名与后续更新
