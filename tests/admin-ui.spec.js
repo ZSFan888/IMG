@@ -5,7 +5,6 @@ const initialSettings = {
   revision: "main",
   private: true,
   hasToken: true,
-  hasUploadPassword: true,
 };
 const rows = {
   files: [

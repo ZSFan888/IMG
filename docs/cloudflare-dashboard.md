@@ -6,7 +6,6 @@
 
 1. 登录 Hugging Face，在 [New Dataset](https://huggingface.co/new-dataset) 创建 Dataset，例如 `你的用户名/image-bed`。建议选择 **Private**。复制实际路径，部署时使用形如 `owner/image-bed` 的值，不带 `https://huggingface.co/datasets/`。
 2. 在 [Access Tokens](https://huggingface.co/settings/tokens) 创建 Token。优先选择 **Fine-grained** 并为目标 Dataset 开启读取与写入权限。若希望 Worker 自动创建仓库，Token 还需要对应账号或组织的建库权限；预先建好仓库可以避免扩大权限。
-3. 将 Token 保存在密码管理器中。另生成一个长随机的 ASCII 口令作为 `UPLOAD_TOKEN`，例如 32 个以上字母和数字。这个口令用于首页的“上传设置”，与 Hugging Face Token 分开保存。
 
 现有 Dataset 的公开范围在 Hugging Face 管理；`HF_PRIVATE` 只影响 Worker 自动创建的新仓库。即使 Dataset 是私有的，本站生成的 `/file/...` 外链仍可被知道链接的人访问。
 
@@ -40,13 +39,12 @@
 
 ## 4. 配置 Worker 运行时变量和密钥
 
-打开 **Workers & Pages → img-hf → Settings → Variables and Secrets（变量和密钥）→ Add（添加）**，按表填写前三项，最后点击 **Deploy** 生效。后续 GitHub 构建会保留这些运行时设置。**Build variables and secrets** 仅供构建进程使用。
+打开 **Workers & Pages → img-hf → Settings → Variables and Secrets（变量和密钥）→ Add（添加）**，按表填写前两项，最后点击 **Deploy** 生效。后续 GitHub 构建会保留这些运行时设置。**Build variables and secrets** 仅供构建进程使用。
 
 | 名称 | 类型 | 填写内容 |
 | --- | --- | --- |
 | `HF_REPO` | Text（普通文本） | 必填。填写实际 Dataset 路径，例如 `owner/image-bed`。 |
 | `HF_TOKEN` | Secret（密钥） | 必填。第 1 节取得的 Hugging Face Dataset Token。 |
-| `UPLOAD_TOKEN` | Secret（密钥） | 必填。自己生成的上传口令；上传者在首页的“上传设置”输入它。 |
 | `HF_REVISION` | Text | 可选。默认 `main`；改用其他分支前先在 Hugging Face 创建它。 |
 | `HF_PRIVATE` | Text | 可选。默认 `true`，仅影响 Worker 自动创建的 Dataset。 |
 | `ENCRYPTION_KEY` | Secret | 可选，使用 D1 管理 API 时必填。32 个随机字节的标准 Base64 文本，通常 44 个字符并以 `=` 结尾。粘贴时不带引号或换行；修改可能导致旧配置无法读取。 |
@@ -58,7 +56,9 @@
 node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 ```
 
-仓库有管理 API 和后台组件，但生产前端尚未接入 `/admin` 页面，管理 API 写入的 D1 配置也不会接管上传；上传成功不会自动写入 D1 文件记录表。配置好表中的三项必填项即可试传，无需先创建管理员。
+仓库有管理 API 和后台组件，但生产前端尚未接入 `/admin` 页面，管理 API 写入的 D1 配置也不会接管上传；上传成功不会自动写入 D1 文件记录表。配置好 `HF_REPO` 和 `HF_TOKEN` 即可试传，无需先创建管理员。
+
+升级已有部署时，可以在 **Variables and Secrets** 删除旧的 `UPLOAD_TOKEN`。任何能访问站点的访客都可以上传；如需限定访问范围，可在 Cloudflare Access 或网关中设置访问策略。
 
 ## 5. 首次访问与验收
 
@@ -73,8 +73,8 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
    ORDER BY name;
    ```
 
-3. 在浏览器访问同一域名的 `/api/config`，应返回 JSON，其中 `configured` 为 `true`，`requiresAuth` 为 `true`，`uploadMode` 为 `direct-lfs`，`maxFileSize` 为 `52428800`。`configured: true` 仅说明参数齐全且格式有效，不能验证 Hugging Face Token 权限。
-4. 返回首页，点右上角 **上传设置**，填入 `UPLOAD_TOKEN`，点 **应用设置**。先选一张小 PNG 或 JPG（建议低于 512 KiB），上传成功后在新窗口打开复制的图片外链。确认能看到原图，也可以在 Hugging Face 的 Dataset 文件列表核对。若需要验证大图直传，再传一张超过 512 KiB 且不超过 50 MiB 的测试图，确认 Dataset 对该文件使用 LFS。
+3. 在浏览器访问同一域名的 `/api/config`，应返回 JSON，其中 `configured` 为 `true`，`uploadMode` 为 `direct-lfs`，`maxFileSize` 为 `52428800`。`configured: true` 仅说明参数齐全且格式有效，不能验证 Hugging Face Token 权限。
+4. 返回首页，直接选择一张小 PNG 或 JPG（建议低于 512 KiB），上传成功后在新窗口打开复制的图片外链。确认能看到原图，也可以在 Hugging Face 的 Dataset 文件列表核对。若需要验证大图直传，再传一张超过 512 KiB 且不超过 50 MiB 的测试图，确认 Dataset 对该文件使用 LFS。
 
 ## 6. 自定义域名与后续更新
 
@@ -91,8 +91,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"
 | 找不到 `dist/` 或 `/api/config` 返回 HTML / 404 | 检查构建命令是否成功、是否部署成 Worker 并包含静态资源，以及访问的是否为 Worker 的正式地址。 |
 | Git 构建报 D1 权限或绑定错误 | 到 **Bindings** 添加或确认大写 `DB`，下拉选择同一 Cloudflare 账号的数据库，保存后在构建历史点 **Retry build**。如果之前从 GitHub 新建但没有成功发布，先按第 2 节发布 Worker 并绑定。 |
 | 首页正常，但 D1 中没有项目表 | 确认 `DB` 已绑定并保存到当前 Worker；访问正式域名首页后，在 **D1 SQL Database** 中查看同一个数据库。 |
-| `/api/config` 显示 `configured: false` 或上传提示未配置 | 确认 `HF_REPO` 是形如 `owner/dataset` 的运行时 Text，而 `HF_TOKEN`、`UPLOAD_TOKEN` 已作为运行时 Secret 部署。 |
-| 上传返回 `401` | 在首页重新输入当前 `UPLOAD_TOKEN`；不要输入 `HF_TOKEN` 或 `ADMIN_SETUP_TOKEN`。刷新页面后需重新填写上传口令。 |
+| `/api/config` 显示 `configured: false` 或上传提示未配置 | 确认 `HF_REPO` 是形如 `owner/dataset` 的运行时 Text，而 `HF_TOKEN` 已作为运行时 Secret 部署。 |
 | 上传返回 `502` 或提示仓库未启用 LFS | 检查 Token 是否有目标 Dataset 的读取与写入权限、仓库路径/分支是否存在、Hugging Face 配额和服务状态。先用小图验证读写权限；只在大图失败时进一步检查 `.gitattributes` 和 LFS 设置。 |
 | API 返回 `429` | 等待约一分钟后重试；项目对上传 API 按来源 IP 限流，一张图可能发起多个请求。 |
 | `workers.dev` 正常，自定义域名打不开 | 在 **Domains & Routes** 检查域名状态、DNS 冲突和证书签发，确认访问的是 HTTPS。 |

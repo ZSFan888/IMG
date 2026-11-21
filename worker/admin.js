@@ -5,7 +5,7 @@ import {
   requireMasterKey,
   constantTimeEqual,
   hashPassword,
-  verifyUploadPassword,
+  verifyPassword,
   hashSession,
   loadConfig,
   encryptToken,
@@ -157,7 +157,6 @@ const safeSettings = (c) => ({
   revision: c.revision,
   private: c.private,
   hasToken: !!c.token,
-  hasUploadPassword: !!c.passwordHash,
 });
 async function updateSettings(body, env) {
   if (
@@ -183,21 +182,10 @@ async function updateSettings(body, env) {
       (body.token && !/^[!-~]+$/.test(body.token)))
   )
     fail(400, "HF Token 格式无效");
-  if (
-    body.uploadPassword !== undefined &&
-    (typeof body.uploadPassword !== "string" ||
-      (body.uploadPassword &&
-        (body.uploadPassword.length < 8 || body.uploadPassword.length > 1024)))
-  )
-    fail(400, "上传口令需为 8–1024 个字符");
   const db = requireDatabase(env),
     current = await loadConfig(env);
   const token = body.token || current.token;
-  const passwordHash = body.uploadPassword
-    ? await hashPassword(body.uploadPassword)
-    : current.passwordHash;
   if (!token) fail(400, "首次配置必须提供 HF Token");
-  if (!passwordHash) fail(400, "首次配置必须提供上传口令");
   const id = crypto.randomUUID();
   const encrypted = await encryptToken(env, token, id);
   // D1 batch is transactional; optimistic comparison prevents lost concurrent edits.
@@ -216,9 +204,9 @@ async function updateSettings(body, env) {
       ),
     db
       .prepare(
-        "UPDATE site_settings SET current_config_id = ?, upload_password_hash = ? WHERE id = 1 AND current_config_id IS ? AND upload_password_hash = ?",
+        "UPDATE site_settings SET current_config_id = ? WHERE id = 1 AND current_config_id IS ?",
       )
-      .bind(id, passwordHash, current.id, current.passwordHash),
+      .bind(id, current.id),
   ]);
   if (Number(result[1].meta.changes) !== 1)
     fail(409, "配置已被其他操作更新，请刷新后重试");
@@ -227,7 +215,6 @@ async function updateSettings(body, env) {
     revision: body.revision,
     private: body.private,
     hasToken: true,
-    hasUploadPassword: true,
   };
 }
 function pageNumber(url, name, fallback, max) {
@@ -304,7 +291,7 @@ export async function handleAdmin(request, env) {
         .prepare("SELECT username, password_hash FROM admin_users WHERE id = 1")
         .first();
       if (!user) fail(409, "请先初始化管理员");
-      const validPassword = await verifyUploadPassword(
+      const validPassword = await verifyPassword(
         body.password,
         user.password_hash,
       );

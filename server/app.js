@@ -1,7 +1,7 @@
 import express from "express";
 import multer from "multer";
 import { fileTypeFromFile } from "file-type";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { mkdir, rm } from "node:fs/promises";
@@ -40,20 +40,7 @@ const configFrom = (env) => ({
     env.HF_PRIVATE === undefined
       ? true
       : !["false", "0", "no"].includes(String(env.HF_PRIVATE).toLowerCase()),
-  uploadToken: env.UPLOAD_TOKEN || "",
 });
-const isLoopback = (ip) =>
-  ip === "::1" ||
-  ip === "[::1]" ||
-  ip === "127.0.0.1" ||
-  ip === "::ffff:127.0.0.1" ||
-  (typeof ip === "string" && /^127(?:\.\d{1,3}){3}$/.test(ip));
-const equalSecret = (expected, supplied) => {
-  if (typeof supplied !== "string") return false;
-  const a = Buffer.from(expected),
-    b = Buffer.from(supplied);
-  return a.length === b.length && timingSafeEqual(a, b);
-};
 const validRepo = (value) =>
   typeof value === "string" &&
   value.length <= 96 &&
@@ -117,46 +104,19 @@ export function createApp(options = {}) {
     res.json({
       configured: validStorage,
       maxFileSize,
-      requiresAuth: Boolean(config.uploadToken),
     }),
   );
 
-  const uploadAuth = (req, res, next) => {
-    if (config.uploadToken) {
-      const provided =
-        (req.get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1] ||
-        req.get("x-upload-token");
-      if (!equalSecret(config.uploadToken, provided))
-        return sendError(res, 401, "Unauthorized");
-    } else {
-      // Do not let reverse-proxy headers manufacture loopback trust.
-      if (
-        [
-          "forwarded",
-          "x-forwarded-for",
-          "x-forwarded-host",
-          "x-forwarded-proto",
-          "x-real-ip",
-        ].some((name) => req.get(name))
-      )
-        return sendError(res, 403, "Remote uploads require UPLOAD_TOKEN");
-      const host = req.get("host") || "";
-      const hostname = host.startsWith("[")
-        ? host.slice(1, host.indexOf("]"))
-        : host.split(":")[0];
-      if (!isLoopback(req.socket.remoteAddress) || !isLoopback(hostname))
-        return sendError(res, 403, "Remote uploads require UPLOAD_TOKEN");
-      const origin = req.get("origin");
-      if (origin) {
-        try {
-          const originHost = new URL(origin).hostname;
-          if (!isLoopback(originHost))
-            return sendError(res, 403, "Remote uploads require UPLOAD_TOKEN");
-        } catch {
-          return sendError(res, 403, "Invalid Origin");
-        }
-      }
-    }
+  const validateUploadRequest = (req, res, next) => {
+    const origin = req.get("origin");
+    if (
+      req.get("sec-fetch-site") === "cross-site" ||
+      (origin &&
+        ![`https://${req.get("host")}`, `http://${req.get("host")}`].includes(
+          origin,
+        ))
+    )
+      return sendError(res, 403, "Cross-site uploads are not allowed");
     if (!validStorage)
       return sendError(res, 503, "Image storage is not configured");
     next();
@@ -179,7 +139,7 @@ export function createApp(options = {}) {
     limits: { fileSize: maxFileSize + 1, files: 1, fields: 0, parts: 1 },
   }).single("file");
 
-  app.post("/api/upload", limiter, uploadAuth, (req, res, next) => {
+  app.post("/api/upload", limiter, validateUploadRequest, (req, res, next) => {
     if (activeUploads >= maxConcurrentUploads)
       return sendError(res, 503, "Upload capacity is busy");
     activeUploads++;

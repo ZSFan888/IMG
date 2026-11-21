@@ -11,7 +11,6 @@ const env = {
   HF_TOKEN: "hf-secret",
   HF_REPO: "owner/images",
   HF_REVISION: "main",
-  UPLOAD_TOKEN: "upload-secret",
   ASSETS: { fetch: async () => new Response("static") },
 };
 const info = async (bytes = PNG) => ({
@@ -80,7 +79,6 @@ function fixture({
     const request = new Request("https://img.example" + path, {
       method: body === undefined ? "GET" : "POST",
       headers: {
-        Authorization: "Bearer upload-secret",
         "Content-Type": "application/json",
         ...extra.headers,
       },
@@ -92,11 +90,10 @@ function fixture({
   };
   return { worker, calls, call };
 }
-test("Worker serves assets and safe config and fails closed without upload secret", async () => {
+test("Worker serves assets and safe config and fails closed without the storage token", async () => {
   const { worker, call } = fixture();
   assert.deepEqual((await call("/api/config")).data, {
     configured: true,
-    requiresAuth: true,
     maxFileSize: 50 * 1024 * 1024,
     uploadMode: "direct-lfs",
   });
@@ -106,14 +103,9 @@ test("Worker serves assets and safe config and fails closed without upload secre
   );
   const denied = await worker.fetch(
     new Request("https://img.example/api/upload/prepare", { method: "POST" }),
-    { ...env, UPLOAD_TOKEN: "" },
+    { ...env, HF_TOKEN: "" },
   );
   assert.equal(denied.status, 503);
-  const noAuth = await worker.fetch(
-    new Request("https://img.example/api/upload/prepare", { method: "POST" }),
-    env,
-  );
-  assert.equal(noAuth.status, 401);
 });
 test("Worker issues signed LFS tickets then validates actual object before commit", async () => {
   const f = fixture(),
@@ -145,7 +137,6 @@ test("Worker rejects a redirected Hugging Face request without forwarding the to
   const response = await worker.fetch(
     new Request("https://img.example/api/upload/prepare", {
       method: "POST",
-      headers: { Authorization: "Bearer upload-secret" },
       body: JSON.stringify(await info()),
     }),
     env,
@@ -179,7 +170,6 @@ test("Worker rejects over 50MiB, wrong samples, cross-site and oversized JSON wi
     new Request("https://img.example/api/upload/prepare", {
       method: "POST",
       headers: {
-        Authorization: "Bearer upload-secret",
         Origin: "https://evil.example",
       },
       body: JSON.stringify(valid),
@@ -218,7 +208,6 @@ test("Worker normal fallback verifies SHA256 and commits bounded base64", async 
     new Request("https://img.example/api/upload/normal", {
       method: "POST",
       headers: {
-        Authorization: "Bearer upload-secret",
         "X-Upload-Ticket": p.data.ticket,
       },
       body: PNG,

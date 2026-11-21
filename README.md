@@ -2,7 +2,7 @@
 
 > 主部署目标是 **Cloudflare Workers + Static Assets**；Node 服务仅保留为本地开发 / 自托管备用方案。Workers 使用浏览器直传 Hugging Face LFS，Worker 不接收 50 MiB 图片主体。
 
-一个独立的 React + Cloudflare Workers 图床（保留 Node.js 备用后端），界面参考 [img.131213.xyz](https://img.131213.xyz/)，存储原理参考 [CloudFlare-ImgBed](https://github.com/MarSeventh/CloudFlare-ImgBed)。不是仅有界面的演示；上传、鉴权及图片代理均在服务端实现。
+一个独立的 React + Cloudflare Workers 图床（保留 Node.js 备用后端），界面参考 [img.131213.xyz](https://img.131213.xyz/)，存储原理参考 [CloudFlare-ImgBed](https://github.com/MarSeventh/CloudFlare-ImgBed)。不是仅有界面的演示；上传、文件校验及图片代理均在服务端实现。
 
 ## 功能
 
@@ -19,7 +19,7 @@
 
 **按 [Cloudflare 仪表盘部署指南](./docs/cloudflare-dashboard.md) 操作即可全程在网页部署。** 在 Worker 的 **Bindings** 里选择 D1，绑定名填 `DB`，再到 **Settings → Builds → Connect** 连接 GitHub。不用复制数据库 ID、修改 `wrangler.jsonc` 或在本机运行 Wrangler。后续 GitHub 自动部署会沿用同一个 `DB` 绑定。
 
-部署参数：项目类型为 **Workers**，名称 `img-hf`，生产分支 `main`，根目录留空（仓库根目录），构建命令 `npm run build`，部署命令 `npx wrangler deploy`。上传所需的 `HF_REPO`、`HF_TOKEN` 和 `UPLOAD_TOKEN` 都在 Worker 的 **Settings → Variables and Secrets** 设置。首次访问首页自动建表，无需手动执行 SQL。
+部署参数：项目类型为 **Workers**，名称 `img-hf`，生产分支 `main`，根目录留空（仓库根目录），构建命令 `npm run build`，部署命令 `npx wrangler deploy`。上传所需的 `HF_REPO` 和 `HF_TOKEN` 在 Worker 的 **Settings → Variables and Secrets** 设置。首次访问首页自动建表，无需手动执行 SQL。访客选择图片即可上传，无需输入口令。
 
 ### Wrangler 命令行（可选）
 
@@ -30,14 +30,13 @@ npm ci
 npx wrangler login
 npm run cf:deploy
 npx wrangler secret put HF_TOKEN
-npx wrangler secret put UPLOAD_TOKEN
 ```
 
 要在本地运行 Cloudflare Worker，将 [.dev.vars.example](./.dev.vars.example) 复制为 `.dev.vars` 并填写凭据及 Dataset 路径。启动后访问 Wrangler 显示的地址（通常为 `http://localhost:8787`），本地 D1 同样会自动建表。`npm run dev` 启动的是 Node 备用模式。
 
 ```powershell
 Copy-Item .dev.vars.example .dev.vars
-# 编辑 .dev.vars，填写 HF_TOKEN、UPLOAD_TOKEN 与实际 Dataset 路径
+# 编辑 .dev.vars，填写 HF_TOKEN 与实际 Dataset 路径
 npm run cf:dev
 ```
 
@@ -60,7 +59,6 @@ HF_TOKEN=hf_your_token
 HF_REPO=your-username/image-bed
 HF_PRIVATE=true
 HF_REVISION=main
-UPLOAD_TOKEN=replace_with_a_long_random_ascii_password
 HOST=127.0.0.1
 PORT=3000
 ```
@@ -69,7 +67,6 @@ PORT=3000
 2. `HF_REPO` 必须为 `用户名或组织名/仓库名`，仓库类型是 **Dataset**，不是 Model。可提前手动创建，也会在首次上传时尝试创建。
 3. `HF_PRIVATE` 只决定**新建仓库**的可见性，不会修改现有仓库；现有仓库的公开 / 私有状态请在 Hugging Face 网站确认。
 4. 建议保持 `HF_REVISION=main`。自定义分支需要事先存在。
-5. 公开部署或反向代理时必须设置 `UPLOAD_TOKEN`；浏览器右上角“上传设置”填写这个口令，**不是 HF_TOKEN**。口令只在当前页面内存中保留，刷新后重填。
 
 ### 开发模式
 
@@ -93,7 +90,7 @@ npm start
 参考实现见 [huggingfaceAPI.js](https://github.com/MarSeventh/CloudFlare-ImgBed/blob/main/functions/utils/storage/huggingfaceAPI.js)：
 
 ```text
-浏览器 -> 本服务：校验上传口令、multipart、大小和图片签名
+浏览器 -> 本服务：校验请求、文件大小和图片签名
 本服务 -> Hugging Face Hub：preupload -> LFS batch -> LFS 对象上传 -> commit
 访问者 -> 本服务 /file/... -> Dataset resolve -> 流式返回原图
 ```
@@ -112,7 +109,7 @@ Node 备用后端用官方 `@huggingface/hub` SDK 完成仓库与 LFS 提交；C
 docker compose up -d --build
 ```
 
-默认仅将端口绑定在宿主机 `127.0.0.1:3000`。公开访问应使用自己的 HTTPS 反向代理，并配置上传口令。容器内部监听 `0.0.0.0`。容器构建 / 运行未在当前 Windows 环境验证。
+默认仅将端口绑定在宿主机 `127.0.0.1:3000`。公开访问时请使用 HTTPS 反向代理。容器内部监听 `0.0.0.0`。容器构建 / 运行未在当前 Windows 环境验证。
 
 Nginx 示例（替换域名并自行配置 TLS）：
 
@@ -133,14 +130,14 @@ server {
 }
 ```
 
-**安全部署**：不设置口令只适用于直接访问本机，不适用于 Docker、端口转发或反向代理。不要去掉代理头来绕过本机检查。上传接口有进程内限流与并发保护，多实例 / 公网高负载时请另配网关限流和带宽控制。`HF_TOKEN` 不可放入 `VITE_*` 变量、源码、Git 或前端设置。
+**公开部署**：能访问站点的访客都可以上传，并消耗 Dataset 的存储配额。上传接口有进程内限流与并发保护；如果只想给特定用户使用，请在反向代理或网关限制访问。`HF_TOKEN` 不可放入 `VITE_*` 变量、源码、Git 或前端设置。
 
 ## API
 
 ### Cloudflare Workers
 
 - `GET /api/config` 返回 `uploadMode: "direct-lfs"`，前端自动选择直传。
-- `POST /api/upload/prepare` 签发绑定路径、SHA-256、大小、样本和 15 分钟有效期的票据；始终需要 `UPLOAD_TOKEN`。
+- `POST /api/upload/prepare` 签发绑定路径、SHA-256、大小、样本和 15 分钟有效期的票据。
 - `POST /api/upload/complete` 使用签名票据中的固定地址完成分片，不接受任意目标 URL。
 - `POST /api/upload/commit` 读取 LFS 对象的实际总长和前 512 字节校验后提交。
 - `POST /api/upload/normal` 小于等于 512 KiB 的 HF regular 模式回退，原始 body + `X-Upload-Ticket`，一次返回已提交的 metadata。
@@ -148,12 +145,12 @@ server {
 
 ### Node 备用后端
 
-- `GET /api/config`：配置状态、最大文件字节数、是否需要口令，不返回密钥。此状态仅表示配置已填写，并不表示已验证 HF 网络和权限。
-- `POST /api/upload`：`multipart/form-data`，字段 `file`；启用口令时传 `Authorization: Bearer <UPLOAD_TOKEN>`。每个请求一个文件，批量由前端队列逐张处理。
-- `GET /file/YYYY/MM/DD/UUID.ext`：原图代理，不支持任意 URL 代理，不需要上传口令。
+- `GET /api/config`：配置状态和最大文件字节数，不返回密钥。此状态仅表示配置已填写，并不表示已验证 HF 网络和权限。
+- `POST /api/upload`：`multipart/form-data`，字段 `file`。每个请求一个文件，批量由前端队列逐张处理。
+- `GET /file/YYYY/MM/DD/UUID.ext`：原图代理，不支持任意 URL 代理。
 
 ```sh
-curl -H "Authorization: Bearer YOUR_UPLOAD_TOKEN" -F "file=@photo.png" http://127.0.0.1:3000/api/upload
+curl -F "file=@photo.png" http://127.0.0.1:3000/api/upload
 ```
 
 上传成功返回 `201` 与 `id,name,size,type,path,url,createdAt`，`url` 是本站相对图片地址。失败返回非 2xx 状态和 `{ "error": "..." }`。
@@ -169,13 +166,12 @@ npm run build
 
 服务端测试注入 mock 存储，不调用真实 HF；浏览器测试 mock API，用于交互和布局回归。无真实凭据时，这些测试不等于云端端到端上传验证。
 
-测试涵盖 Node 原始上传、Worker 签名票据 / 对象验证 / normal 回退 / 分片完成 / 防跨站，以及浏览器 basic / multipart / 取消 / 重试 / 50 MiB 限制。另有 Chromium 主题、布局和直传界面回归。Cloudflare `wrangler deploy --dry-run` 可检查实际部署包，本地 `wrangler dev --local` 可启动 workerd 运行时。未验证：真实 Cloudflare 账号远端发布、真实 HF 凭据端到端、Docker 运行、屏幕阅读器、200% 缩放及其他浏览器。
+测试涵盖 Node 原始上传、Worker 无口令上传 / 签名票据 / 对象验证 / normal 回退 / 分片完成 / 防跨站，以及浏览器 basic / multipart / 取消 / 重试 / 50 MiB 限制。另有 Chromium 主题、布局和直传界面回归。Cloudflare `wrangler deploy --dry-run` 可检查实际部署包，本地 `wrangler dev --local` 可启动 workerd 运行时。未验证：真实 Cloudflare 账号远端发布、真实 HF 凭据端到端、Docker 运行、屏幕阅读器、200% 缩放及其他浏览器。
 
 ## 故障排查
 
 - **未配置**：Cloudflare 部署检查[运行时变量和密钥](./docs/cloudflare-dashboard.md#4-配置-worker-运行时变量和密钥)；Node 模式检查 `.env` 中的 Token 和仓库名，修改后重启。
-- **401**：上传设置口令需与服务端 `UPLOAD_TOKEN` 一致。
-- **403 / 本机模式**：远程访问或代理部署需要设置上传口令。
+- **403**：从图床当前域名打开页面再上传；Node 反向代理需保留公开域名的 `Host`。
 - **413**：文件超过 50 MiB，或者反向代理的请求体上限过小。
 - **415**：文件不是支持的位图格式；重命名文件扩展名不能绕过校验。
 - **429 / 503**：请求过多或服务繁忙，稍后重试。

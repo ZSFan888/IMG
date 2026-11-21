@@ -68,7 +68,7 @@ export default function Admin() {
     password: "",
   });
   const [settings, setSettings] = useState(null);
-  const [secrets, setSecrets] = useState({ token: "", uploadPassword: "" });
+  const [secrets, setSecrets] = useState({ token: "" });
   const [stats, setStats] = useState(null);
   const [records, setRecords] = useState({ files: [], total: 0, page: 1 });
   const [error, setError] = useState("");
@@ -84,7 +84,7 @@ export default function Admin() {
     setSettings(null);
     setStats(null);
     setRecords({ files: [], total: 0, page: 1 });
-    setSecrets({ token: "", uploadPassword: "" });
+    setSecrets({ token: "" });
     setAuth({ setupToken: "", username: "", password: "" });
     setError("");
     setNotice(message);
@@ -215,8 +215,8 @@ export default function Admin() {
     setError("");
     setNotice("");
     const current = generation.current;
-    if ((!settings.hasToken && !secrets.token) || (!settings.hasUploadPassword && !secrets.uploadPassword)) {
-      setError("首次配置必须填写 HF Token 和上传口令。");
+    if (!settings.hasToken && !secrets.token) {
+      setError("首次配置必须填写 HF Token。");
       setSaving(false);
       return;
     }
@@ -226,11 +226,10 @@ export default function Admin() {
       private: Boolean(settings.private),
     };
     if (secrets.token) payload.token = secrets.token;
-    if (secrets.uploadPassword) payload.uploadPassword = secrets.uploadPassword;
     try {
       await api("settings", { method: "PUT", body: JSON.stringify(payload) });
       if (current !== generation.current) return;
-      setSecrets({ token: "", uploadPassword: "" });
+      setSecrets({ token: "" });
       setNotice("配置已保存，密钥输入框已清空。");
       const next = await api("settings");
       if (current === generation.current) setSettings(next);
@@ -480,23 +479,6 @@ export default function Admin() {
                     hint={
                       (settings.hasToken ? "已配置。" : "尚未配置。") +
                       "原密钥不会回显；留空保持不变。"
-                    }
-                  />
-                  <Field
-                    id="admin-upload-password"
-                    label="上传口令"
-                    type="password"
-                    autoComplete="new-password"
-                    value={secrets.uploadPassword}
-                    onChange={setSecret("uploadPassword")}
-                    placeholder={
-                      settings.hasUploadPassword
-                        ? "已配置，留空保持原口令"
-                        : "输入新的上传口令"
-                    }
-                    hint={
-                      (settings.hasUploadPassword ? "已配置。" : "尚未配置。") +
-                      "留空保持不变；保存后输入框清空。"
                     }
                   />
                   <div className="admin-form-bottom">

@@ -6,7 +6,7 @@ const png = (size = 68) =>
     Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
     Buffer.alloc(Math.max(0, size - 8)),
   ]);
-const config = { configured: true, maxFileSize: MAX, requiresAuth: false };
+const config = { configured: true, maxFileSize: MAX };
 
 // Playwright enforces a 50 MiB in-memory buffer cap; DataTransfer below creates the boundary file in-page.
 
@@ -57,25 +57,18 @@ function successPayload(name = "sunrise.png") {
 }
 
 test.describe("IMG image hosting UI", () => {
-  test("Cloudflare direct-lfs uploads with site password but never sends it to storage", async ({
-    page,
-  }) => {
+  test("Cloudflare direct-lfs uploads anonymously", async ({ page }) => {
     await openApp(page);
     await page.route("**/api/config", (route) =>
       route.fulfill({
-        json: { ...config, requiresAuth: true, uploadMode: "direct-lfs" },
+        json: { ...config, uploadMode: "direct-lfs" },
       }),
     );
     await page.reload();
-    await page.getByRole("button", { name: "上传设置" }).click();
-    await page.getByLabel("上传访问口令").fill("site-secret");
-    await page.getByRole("button", { name: "应用设置" }).click();
     let prepared = false,
       uploaded = false;
     await page.route("**/api/upload/prepare", (route) => {
-      expect(route.request().headers().authorization).toBe(
-        "Bearer site-secret",
-      );
+      expect(route.request().headers().authorization).toBeUndefined();
       expect(route.request().postDataJSON().sha256).toMatch(/^[a-f0-9]{64}$/);
       prepared = true;
       return route.fulfill({
@@ -122,21 +115,6 @@ test.describe("IMG image hosting UI", () => {
     await expect
       .poll(() => page.evaluate(() => localStorage.getItem("img-theme")))
       .toBe("light");
-  });
-
-  test("opens upload settings, focuses token field, closes on Escape and restores focus", async ({
-    page,
-  }) => {
-    await openApp(page);
-    const trigger = page.getByRole("button", { name: "上传设置" });
-    await trigger.click();
-    const dialog = page.getByRole("dialog", { name: "上传设置" });
-    await expect(dialog).toBeVisible();
-    await page.locator("#upload-token").focus();
-    await expect(page.locator("#upload-token")).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(dialog).not.toBeVisible();
-    await expect(trigger).toBeFocused();
   });
 
   test("uploads a valid image and exposes URL and Markdown links", async ({

@@ -94,7 +94,6 @@ test("normal protocol hashes SHA256, samples first 512 bytes and posts raw file"
   const progress = [];
   const calls = mockAPI(t, { ticket: "normal-ticket", mode: "normal" });
   const result = await uploadDirect(image, {
-    token: "site-secret",
     signal: controller.signal,
     onProgress: (p) => progress.push(p),
   });
@@ -119,7 +118,7 @@ test("normal protocol hashes SHA256, samples first 512 bytes and posts raw file"
   assert.equal(calls[1].init.headers["Content-Type"], undefined);
   for (const { init } of calls) {
     assert.equal(init.signal, controller.signal);
-    assert.equal(init.headers.Authorization, "Bearer site-secret");
+    assert.equal(init.headers.Authorization, undefined);
   }
   assert.deepEqual(progress, [5, 10, 90, 99]);
 });
@@ -136,7 +135,7 @@ test("normal endpoint may atomically commit and return metadata without another 
   assert.deepEqual(calls, ["/api/upload/prepare", "/api/upload/normal"]);
 });
 
-test("basic LFS PUT sends only action headers and untyped bytes, never site credentials", async (t) => {
+test("basic LFS PUT sends only action headers and untyped bytes", async (t) => {
   const requests = mockXHR(t);
   const calls = mockAPI(t, {
     ticket: "basic-ticket",
@@ -149,7 +148,6 @@ test("basic LFS PUT sends only action headers and untyped bytes, never site cred
   const image = file();
   const progress = [];
   await uploadDirect(image, {
-    token: "site-secret",
     onProgress: (p) => progress.push(p),
   });
   assert.equal(requests.length, 1);
@@ -184,7 +182,6 @@ test("multipart slices sequentially, uses 1-based URLs and completes with quoted
   });
   const progress = [];
   await uploadDirect(file(), {
-    token: "site-secret",
     onProgress: (p) => progress.push(p),
   });
   assert.deepEqual(

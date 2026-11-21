@@ -127,7 +127,7 @@ export async function hashPassword(password) {
     b64(new Uint8Array(hash)),
   ].join("$");
 }
-export async function verifyUploadPassword(password, stored) {
+export async function verifyPassword(password, stored) {
   if (
     typeof password !== "string" ||
     !password ||
@@ -178,7 +178,6 @@ const emptyConfig = () => ({
   token: "",
   revision: "main",
   private: true,
-  passwordHash: "",
 });
 async function decodeConfig(env, row) {
   return {
@@ -187,7 +186,6 @@ async function decodeConfig(env, row) {
     token: await decryptToken(env, row.token_encrypted, row.id),
     revision: row.revision,
     private: !!row.private,
-    passwordHash: row.upload_password_hash || "",
   };
 }
 export async function loadConfig(env) {
@@ -195,7 +193,7 @@ export async function loadConfig(env) {
   requireMasterKey(env);
   const row = await db
     .prepare(
-      "SELECT c.*, s.upload_password_hash FROM site_settings s JOIN storage_configs c ON c.id = s.current_config_id WHERE s.id = 1",
+      "SELECT c.* FROM site_settings s JOIN storage_configs c ON c.id = s.current_config_id WHERE s.id = 1",
     )
     .first();
   return row ? decodeConfig(env, row) : emptyConfig();
@@ -205,7 +203,7 @@ export async function fileConfig(env, path) {
   requireMasterKey(env);
   const row = await db
     .prepare(
-      "SELECT c.*, '' AS upload_password_hash FROM files f JOIN storage_configs c ON c.id = f.config_id WHERE f.path = ?",
+      "SELECT c.* FROM files f JOIN storage_configs c ON c.id = f.config_id WHERE f.path = ?",
     )
     .bind(path)
     .first();

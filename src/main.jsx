@@ -5,7 +5,6 @@ import {
   UploadCloud,
   Moon,
   Sun,
-  Settings,
   ArrowUpRight,
   Check,
   Copy,
@@ -79,11 +78,9 @@ function App() {
     [theme, setTheme] = useState(
       document.documentElement.dataset.theme || "light",
     ),
-    [token, setToken] = useState(""),
     [view, setView] = useState("all"),
     [preview, setPreview] = useState(null);
   const input = useRef(),
-    settings = useRef(),
     viewer = useRef(),
     requests = useRef(new Map()),
     queue = useRef([]),
@@ -149,7 +146,6 @@ function App() {
       update(item.id, { status: "uploading", progress: 0 });
       try {
         const data = await uploadDirect(item.file, {
-          token: item.token,
           signal: controller.signal,
           onProgress: (progress) => update(item.id, { progress }),
         });
@@ -160,7 +156,6 @@ function App() {
             status: "done",
             progress: 100,
             file: undefined,
-            token: undefined,
           });
           setNotice(item.name + " 上传成功");
         }
@@ -179,19 +174,6 @@ function App() {
       requests.current.set(item.id, { abort: () => xhr.abort() });
       update(item.id, { status: "uploading", progress: 0 });
       xhr.open("POST", "/api/upload");
-      if (item.token) {
-        try {
-          xhr.setRequestHeader("Authorization", "Bearer " + item.token);
-        } catch {
-          update(item.id, {
-            status: "error",
-            error: "访问口令必须使用 ASCII 字符，请在设置中修改。",
-          });
-          requests.current.delete(item.id);
-          resolve();
-          return;
-        }
-      }
       xhr.timeout = 300000;
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable)
@@ -219,7 +201,6 @@ function App() {
             status: "done",
             progress: 100,
             file: undefined,
-            token: undefined,
           });
           setNotice(item.name + " 上传成功");
         } catch (e) {
@@ -259,11 +240,6 @@ function App() {
       setNotice("请先在服务端配置 Hugging Face 仓库和 Token。");
       return;
     }
-    if (config.requiresAuth && !token) {
-      setNotice("请先在上传设置中填写访问口令。");
-      settings.current.showModal();
-      return;
-    }
     const added = [];
     for (const file of files) {
       if (file.size > MAX) {
@@ -291,7 +267,6 @@ function App() {
         file,
         local,
         status: "queued",
-        token,
       });
     }
     if (added.length) {
@@ -311,7 +286,7 @@ function App() {
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  }, [config, token]);
+  }, [config]);
   function remove(item) {
     requests.current.get(item.id)?.abort();
     queue.current = queue.current.filter((i) => i.id !== item.id);
@@ -363,13 +338,6 @@ function App() {
             aria-label={theme === "light" ? "切换深色模式" : "切换浅色模式"}
           >
             {theme === "light" ? <Moon size={19} /> : <Sun size={19} />}
-          </button>
-          <button
-            className="icon-button"
-            onClick={() => settings.current.showModal()}
-            aria-label="上传设置"
-          >
-            <Settings size={19} />
           </button>
           <a
             className="github"
@@ -604,7 +572,7 @@ function App() {
                       <button
                         className="retry"
                         onClick={() => {
-                          queue.current.push({ ...item, token });
+                          queue.current.push(item);
                           update(item.id, { status: "queued", error: "" });
                           void drain();
                         }}
@@ -682,46 +650,6 @@ function App() {
           50 MB / FILE
         </span>
       </footer>
-      <dialog ref={settings} aria-labelledby="settings-title">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            settings.current.close();
-            setNotice("上传设置已应用，仅在本次页面会话内保留。");
-          }}
-        >
-          <div className="dialog-heading">
-            <h2 id="settings-title">上传设置</h2>
-            <button
-              type="button"
-              className="icon-button"
-              onClick={() => settings.current.close()}
-              aria-label="关闭上传设置"
-            >
-              <X size={20} />
-            </button>
-          </div>
-          <p>Hugging Face Token 与仓库在服务端配置，无需在此输入。</p>
-          <label htmlFor="upload-token">上传访问口令</label>
-          <input
-            id="upload-token"
-            type="password"
-            autoComplete="off"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder="对应服务端 UPLOAD_TOKEN"
-          />
-          <p className="help">
-            {config?.requiresAuth
-              ? "当前服务需要访问口令。"
-              : "本机模式可直接上传；公开部署需设置访问口令。"}
-            口令不会写入本地存储。
-          </p>
-          <button className="primary" type="submit">
-            应用设置
-          </button>
-        </form>
-      </dialog>
       <dialog
         ref={viewer}
         className="viewer"

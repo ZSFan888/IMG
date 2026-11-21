@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
+import { createServer, request } from "node:http";
 import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,7 +15,6 @@ const baseEnv = {
   HF_REPO: "owner/images",
   HF_REVISION: "main",
   HF_PRIVATE: "true",
-  UPLOAD_TOKEN: "write-secret",
 };
 async function fixture(options = {}) {
   const tempDir = await mkdtemp(path.join(tmpdir(), "img-hf-test-"));
@@ -85,14 +84,12 @@ async function postImage(
   f,
   filename = "hello.png",
   bytes = PNG,
-  auth = true,
   extraHeaders = {},
 ) {
   const form = multipart(filename, bytes);
   return call(f, "/api/upload", {
     method: "POST",
     headers: {
-      ...(auth ? { Authorization: "Bearer write-secret" } : {}),
       ...extraHeaders,
       "Content-Type": form.contentType,
     },
@@ -108,7 +105,6 @@ test("GET /api/config publishes safe public config only", async (t) => {
   assert.deepEqual(response.body, {
     configured: true,
     maxFileSize: MAX_FILE_SIZE,
-    requiresAuth: true,
   });
   assert.equal(JSON.stringify(response.body).includes("secret"), false);
 });
@@ -135,19 +131,6 @@ test("uploads verified raster bytes and returns relative proxy URL", async (t) =
     PNG.toString("hex"),
   );
   assert.deepEqual(await readdir(f.tempDir), []);
-});
-
-test("missing/wrong upload token is rejected without storing anything", async (t) => {
-  const f = await fixture();
-  t.after(f.close);
-  const noToken = await postImage(f, "x.png", PNG, false);
-  const wrongToken = await postImage(f, "x.png", PNG, true, {
-    Authorization: "Bearer wrong",
-  });
-  assert.equal(noToken.status, 401);
-  assert.equal(typeof noToken.body.error, "string");
-  assert.equal(wrongToken.status, 401);
-  assert.equal(f.stored.size, 0);
 });
 
 test("rejects non-images, SVG and signature/type spoofing and cleans temp files", async (t) => {
@@ -251,7 +234,6 @@ test("refuses unconfigured storage and exposes no token in config", async (t) =>
   assert.deepEqual(config.body, {
     configured: false,
     maxFileSize: MAX_FILE_SIZE,
-    requiresAuth: false,
   });
   const form = multipart("x.png", PNG);
   const rejected = await fetch(baseUrl + "/api/upload", {
@@ -288,26 +270,38 @@ test("preserves Chinese UTF-8 names and rejects truncated files", async (t) => {
   assert.equal(rejected.status, 415);
 });
 
-test("local-only mode rejects proxy headers and foreign origins", async (t) => {
-  const f = await fixture({ env: { ...baseEnv, UPLOAD_TOKEN: "" } });
+test("accepts same-origin uploads behind a proxy and rejects cross-site requests", async (t) => {
+  const f = await fixture();
   t.after(f.close);
-  assert.equal((await postImage(f, "local.png", PNG, false)).status, 201);
-  assert.equal(
-    (
-      await postImage(f, "proxy.png", PNG, false, {
-        "X-Forwarded-For": "127.0.0.1",
-      })
-    ).status,
-    403,
-  );
-  assert.equal(
-    (
-      await postImage(f, "origin.png", PNG, false, {
-        Origin: "https://hostile.example",
-      })
-    ).status,
-    403,
-  );
+  const form = multipart("proxy.png", PNG);
+  function proxyUpload(headers) {
+    return new Promise((resolve, reject) => {
+      const req = request(
+        f.baseUrl + "/api/upload",
+        {
+          method: "POST",
+          headers: {
+            Host: "img.example",
+            "X-Forwarded-Proto": "https",
+            "Content-Type": form.contentType,
+            "Content-Length": form.body.length,
+            ...headers,
+          },
+        },
+        (res) => {
+          res.on("error", reject);
+          res.on("end", () => resolve(res.statusCode));
+          res.resume();
+        },
+      );
+      req.on("error", reject);
+      req.end(form.body);
+    });
+  }
+  assert.equal(await proxyUpload({ Origin: "https://img.example" }), 201);
+  assert.equal(await proxyUpload({ Origin: "https://other.example" }), 403);
+  assert.equal(await proxyUpload({ "Sec-Fetch-Site": "cross-site" }), 403);
+  assert.equal(f.stored.size, 1);
 });
 
 test("production app serves built frontend without exposing env or server source", async (t) => {

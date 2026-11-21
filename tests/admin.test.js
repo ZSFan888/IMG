@@ -5,7 +5,7 @@ import { handleAdmin } from "../worker/admin.js";
 import {
   hashPassword,
   loadConfig,
-  verifyUploadPassword,
+  verifyPassword,
   recordUpload,
   fileConfig,
   totalFiles,
@@ -47,12 +47,12 @@ async function call(
   );
   return { response, data: await response.json() };
 }
-test("master key validates and PBKDF2 upload password is non-reversible", async () => {
+test("master key validates and PBKDF2 admin password is non-reversible", async () => {
   assert.equal(masterKeyValid({ ENCRYPTION_KEY: KEY }), true);
-  const hash = await hashPassword("upload-password");
-  assert.notEqual(hash, "upload-password");
-  assert.equal(await verifyUploadPassword("upload-password", hash), true);
-  assert.equal(await verifyUploadPassword("wrong-password", hash), false);
+  const hash = await hashPassword("test-admin-password");
+  assert.notEqual(hash, "test-admin-password");
+  assert.equal(await verifyPassword("test-admin-password", hash), true);
+  assert.equal(await verifyPassword("wrong-password", hash), false);
 });
 test("setup is one-time, CSRF protected and session cookie is HttpOnly", async () => {
   const e = env();
@@ -120,19 +120,16 @@ test("settings version tokens and preserve blank secrets", async () => {
       revision: "main",
       private: true,
       token: "hf-secret",
-      uploadPassword: "upload-secret",
     },
   });
   assert.equal(result.response.status, 200);
   assert.equal(result.data.hasToken, true);
-  assert.equal(result.data.hasUploadPassword, true);
   result = await call(e, "/api/admin/settings", { method: "GET", cookie });
   assert.deepEqual(result.data, {
     repo: "owner/images",
     revision: "main",
     private: true,
     hasToken: true,
-    hasUploadPassword: true,
   });
   const c1 = await loadConfig(e);
   assert.equal(c1.token, "hf-secret");
@@ -154,7 +151,6 @@ test("settings version tokens and preserve blank secrets", async () => {
       revision: "dev",
       private: false,
       token: "",
-      uploadPassword: "",
     },
   });
   const c2 = await loadConfig(e);
@@ -223,7 +219,6 @@ const settingsBody = {
   revision: "main",
   private: true,
   token: "hf-sensitive-token",
-  uploadPassword: "upload-sensitive-password",
 };
 async function signedIn(e, extra = {}) {
   const result = await call(e, "/api/admin/setup", {
@@ -244,7 +239,6 @@ test("D1 and a valid master key are required; empty databases return empty confi
     token: "",
     revision: "main",
     private: true,
-    passwordHash: "",
   });
   for (const key of [
     undefined,
@@ -300,12 +294,12 @@ test("concurrent setup has exactly one winner and wrong setup tokens never creat
   const user = e.DB.raw.prepare("SELECT * FROM admin_users").get();
   assert.match(user.password_hash, /^pbkdf2-sha256\$100000\$/);
   assert.equal(
-    await verifyUploadPassword(setupBody.password, user.password_hash),
+    await verifyPassword(setupBody.password, user.password_hash),
     true,
   );
   assert.notEqual(user.password_hash, await hashPassword(setupBody.password));
   assert.equal(
-    await verifyUploadPassword(
+    await verifyPassword(
       setupBody.password,
       user.password_hash.replace("100000", "100001"),
     ),
@@ -466,7 +460,7 @@ test("encrypted credentials use fresh IVs and archived repository config serves 
       await call(e, "/api/admin/settings", {
         method: "PUT",
         cookie,
-        body: { ...settingsBody, token: "", uploadPassword: "" },
+        body: { ...settingsBody, token: "" },
       })
     ).response.status,
     200,
@@ -486,16 +480,14 @@ test("encrypted credentials use fresh IVs and archived repository config serves 
   });
   assert.doesNotMatch(
     serialized,
-    /hf-sensitive-token|upload-sensitive-password/,
+    /hf-sensitive-token/,
   );
-  assert.equal(repeated.passwordHash, original.passwordHash);
   const changed = {
     ...settingsBody,
     repo: "other-owner/new-repository",
     revision: "images",
     private: false,
     token: "hf-new-token",
-    uploadPassword: "new-upload-password",
   };
   assert.equal(
     (
@@ -516,17 +508,6 @@ test("encrypted credentials use fresh IVs and archived repository config serves 
   assert.equal(historic.private, true);
   assert.equal(historic.revision, "main");
   assert.equal(await fileConfig(e, "missing.png"), null);
-  assert.equal(
-    await verifyUploadPassword(changed.uploadPassword, current.passwordHash),
-    true,
-  );
-  assert.equal(
-    await verifyUploadPassword(
-      settingsBody.uploadPassword,
-      current.passwordHash,
-    ),
-    false,
-  );
   const listing = await call(e, "/api/admin/files?page=1&pageSize=1", {
     cookie,
   });
@@ -611,8 +592,6 @@ test("settings and pagination validation fail without changing current config", 
     { private: "false" },
     { token: null },
     { token: "hf token" },
-    { uploadPassword: 12 },
-    { uploadPassword: "short" },
   ]) {
     const result = await call(e, "/api/admin/settings", {
       method: "PUT",

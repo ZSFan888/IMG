@@ -2,4 +2,3 @@ HF_TOKEN=hf_replace_with_your_write_token
 HF_REPO=your-username/image-bed
 HF_REVISION=main
 HF_PRIVATE=true
-UPLOAD_TOKEN=replace_with_a_long_random_ascii_password

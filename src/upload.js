@@ -20,10 +20,9 @@ function cancellable(work, signal) {
   });
 }
 
-async function post(path, body, { token, signal, ticket, raw = false }) {
+async function post(path, body, { signal, ticket, raw = false }) {
   aborted(signal);
   const headers = {};
-  if (token) headers.Authorization = "Bearer " + token;
   if (ticket) headers["X-Upload-Ticket"] = ticket;
   if (!raw) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {
@@ -102,7 +101,7 @@ function put(href, headers, body, { signal, onProgress }) {
   });
 }
 
-export async function uploadDirect(file, { token, signal, onProgress } = {}) {
+export async function uploadDirect(file, { signal, onProgress } = {}) {
   aborted(signal);
   if (file.size > MAX_SIZE) throw new Error("图片超过 50 MB，无法上传。");
   onProgress?.(5);
@@ -122,7 +121,7 @@ export async function uploadDirect(file, { token, signal, onProgress } = {}) {
     ),
   );
   onProgress?.(10);
-  const options = { token, signal };
+  const options = { signal };
   const prepared = await post(
     "/api/upload/prepare",
     {

@@ -712,33 +712,6 @@ dialog::backdrop {
   margin: 0;
   overflow-wrap: anywhere;
 }
-dialog p {
-  font-size: 12px;
-  line-height: 1.8;
-  color: var(--muted);
-}
-dialog label {
-  display: block;
-  font-size: 13px;
-  font-weight: 600;
-  margin: 22px 0 8px;
-}
-dialog input {
-  width: 100%;
-  border: 1px solid var(--input);
-  border-radius: 7px;
-  background: var(--bg);
-  color: var(--text);
-  font-size: 16px;
-  padding: 10px;
-}
-dialog .help {
-  font-size: 11px;
-  margin: 9px 0 22px;
-}
-dialog .primary {
-  width: 100%;
-}
 .viewer {
   width: min(960px, calc(100% - 32px));
 }

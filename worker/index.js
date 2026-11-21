@@ -44,7 +44,6 @@ const sha = async (bytes) =>
   hex(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)));
 const config = (env) => ({
   token: env.HF_TOKEN || "",
-  passwordHash: env.UPLOAD_TOKEN || "",
   repo: env.HF_REPO || "",
   revision: env.HF_REVISION || "main",
   private: !["false", "0", "no"].includes(
@@ -54,20 +53,19 @@ const config = (env) => ({
 function configured(c) {
   return !!(
     c.token &&
-    c.passwordHash &&
     /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/[a-zA-Z0-9][a-zA-Z0-9_.-]*$/.test(c.repo) &&
     !c.repo.includes("..") &&
     /^[a-zA-Z0-9_-][a-zA-Z0-9_./-]{0,127}$/.test(c.revision) &&
     !c.revision.includes("..")
   );
 }
-async function auth(request, c) {
-  if (!configured(c)) fail(503, "请先在管理后台配置 Hugging Face 和上传口令");
-  const supplied =
-    request.headers.get("Authorization")?.replace(/^Bearer /i, "") || "";
-  if (!supplied || supplied !== c.passwordHash) fail(401, "上传访问口令不正确");
+function validateUploadRequest(request, c) {
+  if (!configured(c)) fail(503, "请先在服务端配置 HF_REPO 和 HF_TOKEN");
   const origin = request.headers.get("Origin");
-  if (origin && origin !== new URL(request.url).origin)
+  if (
+    request.headers.get("Sec-Fetch-Site") === "cross-site" ||
+    (origin && origin !== new URL(request.url).origin)
+  )
     fail(403, "不允许跨站上传");
 }
 async function bytesLimited(request, limit) {
@@ -132,7 +130,7 @@ function imageType(bytes) {
 async function signingKey(c) {
   return crypto.subtle.importKey(
     "raw",
-    encoder.encode(c.password + "\0" + c.token),
+    encoder.encode("img:upload-ticket\0" + c.token),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"],
@@ -460,7 +458,6 @@ export function createWorker(fetcher = fetch) {
         if (url.pathname === "/api/config" && request.method === "GET")
           return json({
             configured: configured(c),
-            requiresAuth: true,
             maxFileSize: MAX,
             uploadMode: "direct-lfs",
           });
@@ -490,7 +487,7 @@ export function createWorker(fetcher = fetch) {
           if (!result.success)
             return json({ error: "请求过于频繁，请稍后重试" }, 429);
         }
-        await auth(request, c);
+        validateUploadRequest(request, c);
         if (url.pathname === "/api/upload/prepare") {
           const body = await bodyJson(request);
           if (
