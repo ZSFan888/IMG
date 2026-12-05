@@ -16,8 +16,9 @@ import {
 } from "../shared/file-types.js";
 import { downloadPage, fileResponseHeaders } from "../shared/file-response.js";
 import { checkStorage } from "../shared/storage-health.js";
+import { MAX_UPLOAD_BYTES } from "../shared/upload-limits.js";
 
-export const MAX_FILE_SIZE = 50 * 1024 * 1024;
+export { MAX_UPLOAD_BYTES as MAX_FILE_SIZE };
 const configFrom = (env) => ({
   token: env.HF_TOKEN || "",
   repo: env.HF_REPO || "",
@@ -55,9 +56,9 @@ export function createApp(options = {}) {
     createHuggingFaceStorage(config, options.huggingFaceOptions);
   const fileCounter = createFileCounter(options.huggingFaceOptions?.fetchImpl);
   const tmpRoot = options.tempDir ?? path.join(tmpdir(), "img-hf-uploads");
-  const maxFileSize = options.maxFileSize ?? MAX_FILE_SIZE;
+  const maxFileSize = options.maxFileSize ?? MAX_UPLOAD_BYTES;
   const maxConcurrentUploads = options.maxConcurrentUploads ?? 4;
-  const uploadTimeoutMs = options.uploadTimeoutMs ?? 120_000;
+  const uploadTimeoutMs = options.uploadTimeoutMs ?? 5 * 60 * 1000;
   let activeUploads = 0;
   const app = express();
   app.disable("x-powered-by");
@@ -176,7 +177,7 @@ export function createApp(options = {}) {
           failure = new Error("Empty files are not supported");
         } else if (req.file.size > maxFileSize) {
           status = 413;
-          failure = new Error("File exceeds 50 MiB limit");
+          failure = new Error("File exceeds upload size limit");
         } else {
           const signature = await fileTypeFromFile(req.file.path).catch(
             (error) => {
@@ -251,7 +252,9 @@ export function createApp(options = {}) {
         return sendError(
           res,
           status,
-          status === 413 ? "File exceeds 50 MiB limit" : failure.message,
+          status === 413
+            ? `File exceeds upload size limit of ${maxFileSize} bytes`
+            : failure.message,
         );
       }
       return res.status(201).json(result);

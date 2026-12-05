@@ -4,7 +4,7 @@ import { uploadErrorMessage } from "../src/upload-errors.js";
 
 test("direct upload errors use HTTP status without exposing upstream details", () => {
   for (const [status, stage, expected] of [
-    [413, "api", /50 MB/],
+    [413, "api", /80 MB/],
     [429, "api", /频繁/],
     [401, "api", /凭据已过期/],
     [403, "api", /从本站重新打开/],
@@ -29,4 +29,8 @@ test("direct upload errors use HTTP status without exposing upstream details", (
     /上传超时/,
   );
   assert.match(uploadErrorMessage(new Error("上传超时")), /上传超时/);
+  assert.match(
+    uploadErrorMessage(new Error("仓库未启用 LFS，请检查 .gitattributes"), 502),
+    /检查 Hugging Face 仓库的 LFS 设置/,
+  );
 });

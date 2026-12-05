@@ -233,8 +233,22 @@ test("pre-aborted signal and oversized file cannot reach prepare", async (t) => 
   await assert.rejects(uploadDirect(file(), { signal: controller.signal }), {
     name: "AbortError",
   });
-  await assert.rejects(uploadDirect({ size: 50 * 1024 * 1024 + 1 }), /50 MB/);
+  await assert.rejects(uploadDirect({ size: 80 * 1024 * 1024 + 1 }), /80 MB/);
   assert.equal(calls.length, 0);
+});
+
+test("browser direct upload sends an 80 MiB file via LFS", async (t) => {
+  const size = 80 * 1024 * 1024;
+  const requests = mockXHR(t);
+  const calls = mockAPI(t, {
+    ticket: "large-file-ticket",
+    mode: "lfs",
+    uploadAction: { href: "https://signed.example/object" },
+  });
+  await uploadDirect(new File([new Uint8Array(size)], "large.zip"));
+  assert.equal(JSON.parse(calls[0].init.body).size, size);
+  assert.equal(requests[0].body.size, size);
+  assert.equal(calls.at(-1).url, "/api/upload/commit");
 });
 
 test("abort while reading rejects immediately and never prepares", async (t) => {

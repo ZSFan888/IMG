@@ -84,6 +84,7 @@ header {
   font-size: 23px;
   font-weight: 750;
   letter-spacing: -0.7px;
+  white-space: nowrap;
 }
 .brand-mark {
   width: 39px;
@@ -108,11 +109,6 @@ nav {
   display: flex;
   align-items: center;
   gap: 13px;
-}
-.header-note {
-  font-size: 12px;
-  color: var(--muted);
-  margin-inline-end: 15px;
 }
 .icon-button {
   display: inline-grid;
@@ -912,7 +908,6 @@ dialog::backdrop {
   .upload-panel,
   .upload-symbol,
   .upload-meta,
-  .header-note,
   .storage-badge,
   .current-uploads,
   .intro p,
@@ -987,12 +982,10 @@ dialog::backdrop {
   }
 }
 @media (max-width: 680px) {
-  .header-note {
-    display: none;
-  }
   header {
     padding: 12px 18px;
     min-height: 60px;
+    gap: 12px;
   }
   .brand {
     font-size: 21px;
@@ -1003,6 +996,7 @@ dialog::backdrop {
   }
   .brand-name {
     font-size: 15px;
+    letter-spacing: 1px;
   }
   .brand-divider {
     margin: 0 9px;

@@ -1,16 +1,16 @@
-![IMG 图床标志](./public/img-logo.svg)
+![IMG 文件分享标志](./public/img-logo.svg)
 
-# IMG · Cloudflare + Hugging Face 图床
+# IMG · 文件分享
 
-> 主部署目标是 **Cloudflare Workers + Static Assets**；Node 服务仅保留为本地开发 / 自托管备用方案。Workers 使用浏览器直传 Hugging Face LFS，Worker 不接收 50 MiB 图片主体。
+> 主部署目标是 **Cloudflare Workers + Static Assets**。Node 服务可用于本地开发和自托管。大文件由浏览器直传 Hugging Face LFS，Worker 处理上传凭证、校验和提交。
 
-一个独立的 React + Cloudflare Workers 图床（保留 Node.js 备用后端），界面参考 [img.131213.xyz](https://img.131213.xyz/)，存储原理参考 [CloudFlare-ImgBed](https://github.com/MarSeventh/CloudFlare-ImgBed)。不是仅有界面的演示；上传、文件校验及图片代理均在服务端实现。
+一个独立的 React + Cloudflare Workers 文件分享站点，保留 Node.js 备用后端。界面参考 [img.131213.xyz](https://img.131213.xyz/)，存储原理参考 [CloudFlare-ImgBed](https://github.com/MarSeventh/CloudFlare-ImgBed)。
 
 ## 功能
 
 - 浅色 / 深色主题平滑过渡，桌面和手机布局；遵循系统减少动画偏好。
 - 文件选择、拖拽、剪贴板图片粘贴、批量队列、上传进度、失败重试和取消请求。支持一键重试失败项、取消全部等待及上传中的文件；已完成的文件会保留。
-- 保留原文件，支持图片、文档、视频、音频、压缩包等非空文件。单文件上限 **50 MiB = 52,428,800 字节**（界面简写 50 MB），前后端双重检查。
+- 保留原文件，支持图片、文档、视频、音频、压缩包等非空文件。单文件上限 **80 MiB = 83,886,080 字节**（界面简写 80 MB），前后端双重检查。
 - JPG、PNG、GIF、WebP、AVIF、BMP、TIFF、ICO 按文件头识别，可在浏览器预览。MP4、WebM、MP3、WAV 等音视频可通过分享链接打开，实际播放取决于浏览器支持的编码。文档、压缩包、SVG 和 HTML 等文件先打开下载页，点击“下载”后获取原文件。伪装成图片的文件使用 `.bin` 后缀。
 - 本次上传在首页直接展示进度、失败重试和成功结果，自动展开 URL、Markdown、HTML、BBCode 四种链接。点击链接复制，绿色边框与手写对勾反馈成功，无额外提示弹窗。普通文件生成下载链接，图片生成图片嵌入链接。
 - 顶部钟表按钮打开历史记录；旧记录只显示缩略图和文件名，展开后显示详情与链接。支持按文件名搜索（忽略大小写），结合图片 / 其他文件筛选，筛选不会删除记录。刷新页面后，本次成功上传归入历史记录。
@@ -104,7 +104,7 @@ npm start
 
 Node 备用后端用官方 `@huggingface/hub` SDK 完成仓库与 LFS 提交；Cloudflare Worker 使用原生 Fetch 实现 preupload、LFS batch、completion 与 NDJSON commit。Worker 不依赖 Node 文件系统或 Express。图片按 UTC 日期与随机 UUID 命名，避免用户文件名造成路径穿越和重名覆盖。仅 Node 备用模式将文件暂存于操作系统临时目录并在成功或失败后清理；Cloudflare Worker 不在磁盘暂存图片。
 
-**两种运行模式**：Cloudflare Workers 采用浏览器直传 LFS，可在 basic 与 multipart 动作之间自适应，提交前由 Worker 验证对象总长及前 512 字节。对于 HF regular 模式，仅接受不超过 512 KiB 的原始文件并在 Worker 中检查 SHA-256 后提交。D1 用于管理 API 的账号、会话、加密配置及文件记录表；首次首页访问会自动创建这些表及公开上传记录表。上传成功后会把文件名、路径、大小、类型、时间和访客 IP 写入 `upload_records`，不保存 Token；D1 写入失败不会回滚已经完成的 Hugging Face 上传。当前首页历史记录仍保存在浏览器，D1 记录为后续跨设备历史和管理后台提供数据。Node 备用模式接收至 50 MiB 的文件并由服务端上传 HF，需要可写临时目录；Worker 不使用本地文件系统。
+**两种运行模式**：Cloudflare Workers 采用浏览器直传 LFS，可在 basic 与 multipart 动作之间自适应，提交前由 Worker 验证对象总长及前 512 字节。对于 HF regular 模式，仅接受不超过 512 KiB 的原始文件并在 Worker 中检查 SHA-256 后提交。D1 用于管理 API 的账号、会话、加密配置及文件记录表；首次首页访问会自动创建这些表及公开上传记录表。上传成功后会把文件名、路径、大小、类型、时间和访客 IP 写入 `upload_records`，不保存 Token；D1 写入失败不会回滚已经完成的 Hugging Face 上传。当前首页历史记录仍保存在浏览器，D1 记录为后续跨设备历史和管理后台提供数据。Node 备用模式接收至 80 MiB 的文件并由服务端上传 HF，需要可写临时目录；Worker 不使用本地文件系统。
 
 私有 Dataset 不等于私有外链：本服务的图片链接是可公开读取的随机链接，知道链接即可查看。不要上传机密内容。HF 的配额、可用性、服务条款和网络速度仍然适用；不要把个人 Dataset 当作有 SLA 的无限 CDN。
 
@@ -125,7 +125,7 @@ server {
     listen 443 ssl;
     server_name img.example.com;
     # ssl_certificate / ssl_certificate_key ...
-    client_max_body_size 52m; # 包含 multipart 开销，实际文件上限由后端严格执行
+    client_max_body_size 82m; # 包含 multipart 开销，实际文件上限由后端严格执行
     location / {
         proxy_pass http://127.0.0.1:3000;
         proxy_set_header Host $host;
@@ -178,13 +178,13 @@ npm run build
 
 服务端测试注入 mock 存储，不调用真实 HF；浏览器测试 mock API，用于交互和布局回归。无真实凭据时，这些测试不等于云端端到端上传验证。
 
-测试涵盖 Node 原始上传、Worker 无口令上传 / 签名票据 / 对象验证 / normal 回退 / 分片完成 / 防跨站，以及浏览器 basic / multipart / 取消 / 重试 / 50 MiB 限制。另有 Chromium 主题、布局和直传界面回归。Cloudflare `wrangler deploy --dry-run` 可检查实际部署包，本地 `wrangler dev --local` 可启动 workerd 运行时。未验证：真实 Cloudflare 账号远端发布、真实 HF 凭据端到端、Docker 运行、屏幕阅读器、200% 缩放及其他浏览器。
+测试涵盖 Node 原始上传、Worker 无口令上传 / 签名票据 / 对象验证 / normal 回退 / 分片完成 / 防跨站，以及浏览器 basic / multipart / 取消 / 重试 / 80 MiB 限制。另有 Chromium 主题、布局和直传界面回归。Cloudflare `wrangler deploy --dry-run` 可检查实际部署包，本地 `wrangler dev --local` 可启动 workerd 运行时。未验证：真实 Cloudflare 账号远端发布、真实 HF 凭据端到端、Docker 运行、屏幕阅读器、200% 缩放及其他浏览器。
 
 ## 故障排查
 
 - **未配置**：Cloudflare 部署检查[运行时变量和密钥](./docs/cloudflare-dashboard.md#4-配置-worker-运行时变量和密钥)；Node 模式检查 `.env` 中的 Token 和仓库名，修改后重启。
 - **403**：从图床当前域名打开页面再上传；Node 反向代理需保留公开域名的 `Host`。
-- **413**：文件超过 50 MiB，或者反向代理的请求体上限过小。
+- **413**：文件超过 80 MiB，或者反向代理的请求体上限过小。
 - **415**：文件不是支持的位图格式；重命名文件扩展名不能绕过校验。
 - **429 / 503**：请求过多或服务繁忙，稍后重试。
 - **502 / 存储写入失败**：检查 Token 的 Dataset 写入权限、HF_REPO、分支、配额与服务器访问 huggingface.co 的网络。首次使用细粒度 Token 可手动建库后重试。

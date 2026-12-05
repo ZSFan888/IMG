@@ -1,8 +1,12 @@
+import { MAX_UPLOAD_MIB } from "../shared/upload-limits.js";
+
 // Show actionable messages without displaying raw provider responses or secrets.
 export function uploadErrorMessage(error, status = error?.status) {
   const text = String(error?.message || "");
-  if (status === 413 || /50 ?M(?:B|iB)|过大/i.test(text))
-    return "文件超过 50 MB 上限";
+  if (status === 413 || /单文件不得超过|文件超过|文件过大/i.test(text))
+    return `上传请求被拒绝，文件可能超过当前服务的大小限制。本站单文件上限为 ${MAX_UPLOAD_MIB} MB。`;
+  if (status === 502 && text.includes("仓库未启用 LFS"))
+    return "当前存储不支持大文件上传，请检查 Hugging Face 仓库的 LFS 设置";
   if (status === 429 || /频繁|rate limit/i.test(text))
     return "上传过于频繁，请稍后重试";
   if (error?.name === "TimeoutError" || /timeout|超时/i.test(text))

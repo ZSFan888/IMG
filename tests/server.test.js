@@ -312,15 +312,16 @@ test("refuses unconfigured storage and exposes no token in config", async (t) =>
   await new Promise((resolve) => server.close(resolve));
 });
 
-test("accepts exactly 50 MiB and rejects 50 MiB plus one byte", async (t) => {
+test("accepts exactly 80 MiB and rejects 80 MiB plus one byte", async (t) => {
   const f = await fixture();
   t.after(f.close);
-  const exact = Buffer.alloc(MAX_FILE_SIZE);
+  const limit = 80 * 1024 * 1024;
+  const exact = Buffer.alloc(limit);
   PNG.copy(exact);
   const accepted = await postImage(f, "exact.png", exact);
   assert.equal(accepted.status, 201);
-  assert.equal(accepted.body.size, MAX_FILE_SIZE);
-  const oversized = Buffer.alloc(MAX_FILE_SIZE + 1);
+  assert.equal(accepted.body.size, limit);
+  const oversized = Buffer.alloc(limit + 1);
   PNG.copy(oversized);
   assert.equal((await postImage(f, "large.png", oversized)).status, 413);
   assert.equal(f.stored.size, 1);

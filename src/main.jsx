@@ -23,11 +23,15 @@ import {
   Play,
 } from "lucide-react";
 import { previewMime } from "../shared/file-types.js";
+import {
+  BROWSER_UPLOAD_TIMEOUT_MS,
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_MIB,
+} from "../shared/upload-limits.js";
 import "./style.css";
 import { uploadDirect } from "./upload.js";
 import { uploadErrorMessage } from "./upload-errors.js";
 import Admin from "./Admin.jsx";
-const MAX = 50 * 1024 * 1024;
 const FORMATS = ["URL", "Markdown", "HTML", "BBCode"];
 const FILE_URL = /^\/file\/\d{4}\/\d{2}\/\d{2}\/[a-zA-Z0-9.-]+$/;
 const previewKind = (item) => previewMime(item.url || item.name)?.split("/")[0];
@@ -430,7 +434,7 @@ function App() {
       requests.current.set(item.id, { abort: () => xhr.abort() });
       update(item.id, { status: "uploading", progress: 0 });
       xhr.open("POST", "/api/upload");
-      xhr.timeout = 300000;
+      xhr.timeout = BROWSER_UPLOAD_TIMEOUT_MS;
       xhr.upload.onprogress = (e) => {
         if (e.lengthComputable)
           update(item.id, {
@@ -503,8 +507,8 @@ function App() {
     setNotice("");
     const added = [];
     for (const file of files) {
-      if (file.size > MAX) {
-        setNotice(file.name + " 超过 50 MB，未加入上传。");
+      if (file.size > MAX_UPLOAD_BYTES) {
+        setNotice(`${file.name} 超过 ${MAX_UPLOAD_MIB} MB，未加入上传。`);
         continue;
       }
       if (!file.size) {
@@ -637,7 +641,7 @@ function App() {
         跳至上传区
       </a>
       <header>
-        <a className="brand" href="/" aria-label="IMG 图床首页">
+        <a className="brand" href="/" aria-label="IMG 文件分享首页">
           <img
             className="brand-mark"
             src="/img-logo.svg"
@@ -646,12 +650,11 @@ function App() {
             alt=""
           />
           <span>
-            IMG<span className="brand-divider">/</span>
-            <span className="brand-name">图床</span>
+            IMG<span className="brand-divider">·</span>
+            <span className="brand-name">文件分享</span>
           </span>
         </a>
         <nav aria-label="工具">
-          <span className="header-note">每一张图片，都值得被分享。</span>
           <button
             className="icon-button"
             aria-label="历史记录"
@@ -673,10 +676,10 @@ function App() {
       </header>
       <main id="main">
         <div className="eyebrow">
-          <span className="small-line" /> SIMPLE IMAGE HOSTING
+          <span className="small-line" /> FILE SHARING
         </div>
         <div className="intro">
-          <p>让图片拥有一个链接，让灵感随处可见。</p>
+          <p>上传图片、音视频或文档，生成分享链接。</p>
           <button
             type="button"
             className="storage-badge"
@@ -753,7 +756,7 @@ function App() {
             <span>支持批量上传</span>
             <i aria-hidden="true" />
             <span>
-              单文件最大 <strong>50 MB</strong>
+              单文件最大 <strong>{MAX_UPLOAD_MIB} MB</strong>
             </span>
             <i aria-hidden="true" />
             <span>Ctrl / ⌘ + V 粘贴</span>

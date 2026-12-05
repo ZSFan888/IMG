@@ -301,7 +301,7 @@ export default function Admin() {
         跳至主要内容
       </a>
       <div className="admin-topbar">
-        <a className="admin-brand" href="/" aria-label="IMG 图床首页">
+        <a className="admin-brand" href="/" aria-label="IMG 文件分享首页">
           <img
             className="admin-brand-mark"
             src="/img-logo.svg"
@@ -313,7 +313,7 @@ export default function Admin() {
         </a>
         <a className="admin-home" href="/">
           <ArrowLeft size={15} aria-hidden="true" />
-          返回图床
+          返回首页
         </a>
       </div>
       <main
@@ -355,7 +355,7 @@ export default function Admin() {
             </h1>
             <p className="admin-subtitle">
               {setup
-                ? "创建管理员账户，安全管理你的图床。"
+                ? "创建管理员账户，管理存储配置和上传记录。"
                 : "登录后管理存储配置与上传记录。"}
             </p>
             <p className="admin-notice" role="status">
@@ -793,7 +793,7 @@ export default function Admin() {
       </main>
       <footer className="admin-footer">
         <Check size={13} aria-hidden="true" />
-        IMG · 简单、安全的图床管理
+        IMG · 文件分享
       </footer>
     </div>
   );

@@ -14,7 +14,7 @@ import { createFileCounter } from "../shared/storage-stats.js";
 import { nonImageType, previewMime } from "../shared/file-types.js";
 import { downloadPage, fileResponseHeaders } from "../shared/file-response.js";
 import { checkStorage } from "../shared/storage-health.js";
-const MAX = 50 * 1024 * 1024;
+import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MIB } from "../shared/upload-limits.js";
 const NORMAL_MAX = 512 * 1024;
 const encoder = new TextEncoder();
 const PATH = /^[0-9]{4}\/[0-9]{2}\/[0-9]{2}\/[0-9a-f-]{36}\.[a-z0-9]{1,16}$/;
@@ -173,7 +173,7 @@ async function verify(ticket, c) {
       p.repo !== c.repo ||
       p.revision !== c.revision ||
       !PATH.test(p.path) ||
-      p.size > MAX ||
+      p.size > MAX_UPLOAD_BYTES ||
       p.size <= 0
     )
       throw Error();
@@ -476,7 +476,7 @@ export function createWorker(fetcher = fetch) {
         if (url.pathname === "/api/config" && request.method === "GET")
           return json({
             configured: configured(c),
-            maxFileSize: MAX,
+            maxFileSize: MAX_UPLOAD_BYTES,
             uploadMode: "direct-lfs",
           });
         if (url.pathname === "/api/health" && request.method === "GET")
@@ -529,9 +529,9 @@ export function createWorker(fetcher = fetch) {
           if (
             !Number.isSafeInteger(body.size) ||
             body.size <= 0 ||
-            body.size > MAX
+            body.size > MAX_UPLOAD_BYTES
           )
-            fail(413, "单文件不得超过 50 MiB");
+            fail(413, `单文件不得超过 ${MAX_UPLOAD_MIB} MiB`);
           if (
             typeof body.name !== "string" ||
             !body.name ||

@@ -105,7 +105,7 @@ test("Worker serves assets and safe config and fails closed without the storage 
   const { worker, call } = fixture();
   assert.deepEqual((await call("/api/config")).data, {
     configured: true,
-    maxFileSize: 50 * 1024 * 1024,
+    maxFileSize: 80 * 1024 * 1024,
     uploadMode: "direct-lfs",
   });
   assert.equal(
@@ -436,14 +436,32 @@ test("Worker rejects a redirected Hugging Face request without forwarding the to
   assert.match((await response.json()).error, /重定向/);
   assert.deepEqual(calls, ["https://huggingface.co/api/datasets/owner/images"]);
 });
-test("Worker rejects over 50MiB, wrong samples, cross-site and oversized JSON without HF calls", async () => {
+test("Worker prepares and commits an 80 MiB direct upload", async () => {
+  const size = 80 * 1024 * 1024;
+  const sample = new Uint8Array(512);
+  const f = fixture({ actualSize: size, actualBytes: sample });
+  const prepared = await f.call("/api/upload/prepare", {
+    ...(await info(sample)),
+    name: "large.zip",
+    size,
+  });
+  assert.equal(prepared.status, 200);
+  assert.equal(prepared.data.mode, "lfs");
+  const committed = await f.call("/api/upload/commit", {
+    ticket: prepared.data.ticket,
+  });
+  assert.equal(committed.status, 201);
+  assert.equal(committed.data.size, size);
+});
+
+test("Worker rejects over 80 MiB, wrong samples, cross-site and oversized JSON without HF calls", async () => {
   const f = fixture();
   const valid = await info();
   assert.equal(
     (
       await f.call("/api/upload/prepare", {
         ...valid,
-        size: 50 * 1024 * 1024 + 1,
+        size: 80 * 1024 * 1024 + 1,
       })
     ).status,
     413,

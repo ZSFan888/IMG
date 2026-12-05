@@ -1,0 +1,3 @@
+export const MAX_UPLOAD_MIB = 80;
+export const MAX_UPLOAD_BYTES = MAX_UPLOAD_MIB * 1024 * 1024;
+export const BROWSER_UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;

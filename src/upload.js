@@ -1,4 +1,8 @@
-const MAX_SIZE = 50 * 1024 * 1024;
+import {
+  BROWSER_UPLOAD_TIMEOUT_MS,
+  MAX_UPLOAD_BYTES,
+  MAX_UPLOAD_MIB,
+} from "../shared/upload-limits.js";
 
 function aborted(signal) {
   if (signal?.aborted) throw new DOMException("上传已取消", "AbortError");
@@ -97,7 +101,7 @@ function put(href, headers, body, { signal, onProgress }) {
     };
     try {
       xhr.open("PUT", href);
-      xhr.timeout = 300000;
+      xhr.timeout = BROWSER_UPLOAD_TIMEOUT_MS;
       xhr.withCredentials = false;
       for (const [name, value] of Object.entries(headers)) {
         xhr.setRequestHeader(name, value);
@@ -114,7 +118,8 @@ function put(href, headers, body, { signal, onProgress }) {
 
 export async function uploadDirect(file, { signal, onProgress } = {}) {
   aborted(signal);
-  if (file.size > MAX_SIZE) throw new Error("文件超过 50 MB，无法上传。");
+  if (file.size > MAX_UPLOAD_BYTES)
+    throw new Error(`文件超过 ${MAX_UPLOAD_MIB} MB，无法上传。`);
   onProgress?.(5);
   const buffer = await cancellable(file.arrayBuffer(), signal);
   aborted(signal);
