@@ -355,7 +355,7 @@ test("D1 record failures do not turn a successful provider commit into an upload
   assert.equal(result.status, 201);
   assert.equal(result.data.name, "图片.png");
 });
-test("Worker accepts ordinary files in LFS and regular modes and serves them as downloads", async () => {
+test("Worker shares ordinary files through a download page in LFS and regular modes", async () => {
   const bytes = new TextEncoder().encode("<script>alert('download')</script>");
   for (const mode of ["lfs", "regular"]) {
     const f = fixture({ mode, actualBytes: bytes, actualSize: bytes.length });
@@ -382,8 +382,16 @@ test("Worker accepts ordinary files in LFS and regular modes and serves them as 
     assert.equal(response.data.type, "application/octet-stream");
     assert.match(response.data.url, /\.html$/);
     const proxy = createWorker(async () => new Response(bytes));
+    const shareUrl = "https://img.example" + response.data.url;
+    const page = await proxy.fetch(new Request(shareUrl), env);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("Content-Type"), /^text\/html/);
+    assert.equal(page.headers.get("Content-Disposition"), null);
+    const html = await page.text();
+    assert.ok(html.includes(`href="${response.data.url}?download=1"`));
+    assert.doesNotMatch(html, /<script>/);
     const downloaded = await proxy.fetch(
-      new Request("https://img.example" + response.data.url),
+      new Request(shareUrl + "?download=1"),
       env,
     );
     assert.equal(downloaded.status, 200);
@@ -554,6 +562,49 @@ test("Worker streams private image and strips token on external redirects", asyn
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
   assert.equal(calls[0].init.headers.Authorization, "Bearer hf-secret");
-  assert.deepEqual(calls[1].init.headers, {});
+  assert.equal(calls[1].init.headers.Authorization, undefined);
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), PNG);
+});
+
+test("Worker serves previously shared MP4s inline and forwards video seeks across the storage redirect", async () => {
+  const bytes = Uint8Array.of(11, 22, 33);
+  const calls = [];
+  const worker = createWorker(async (url, init) => {
+    calls.push(init.headers);
+    if (url.startsWith("https://huggingface.co/"))
+      return Response.redirect("https://storage.example/video", 302);
+    return new Response(bytes, {
+      status: 206,
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": "attachment",
+        "Content-Range": "bytes 10-12/100",
+        "Content-Length": "3",
+        "Accept-Ranges": "bytes",
+      },
+    });
+  });
+  const response = await worker.fetch(
+    new Request(
+      "https://img.example/file/2026/11/21/12345678-1234-4234-8234-123456789abc.mp4",
+      { headers: { Range: "bytes=10-12" } },
+    ),
+    env,
+  );
+  assert.equal(response.status, 206);
+  assert.equal(response.headers.get("Content-Type"), "video/mp4");
+  assert.equal(response.headers.get("Content-Disposition"), null);
+  const policy = response.headers.get("Content-Security-Policy");
+  assert.match(policy, /media-src 'self'/);
+  assert.doesNotMatch(policy, /sandbox/);
+  assert.equal(response.headers.get("Content-Range"), "bytes 10-12/100");
+  assert.equal(response.headers.get("Content-Length"), "3");
+  assert.equal(response.headers.get("Accept-Ranges"), "bytes");
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
+  assert.deepEqual(
+    calls.map(({ Range }) => Range),
+    ["bytes=10-12", "bytes=10-12"],
+  );
+  assert.equal(calls[0].Authorization, "Bearer hf-secret");
+  assert.equal(calls[1].Authorization, undefined);
 });

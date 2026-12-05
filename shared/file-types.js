@@ -1,4 +1,3 @@
-// Only verified raster images are served inline. Other files are downloads.
 export const IMAGE_MIMES = new Map([
   ["png", "image/png"],
   ["jpg", "image/jpeg"],
@@ -11,11 +10,33 @@ export const IMAGE_MIMES = new Map([
   ["tiff", "image/tiff"],
   ["ico", "image/x-icon"],
 ]);
-export function downloadType(name) {
-  const extension = /\.([a-z0-9]{1,16})$/i.exec(name)?.[1].toLowerCase();
+const PLAYABLE_MIMES = new Map([
+  ["mp4", "video/mp4"],
+  ["m4v", "video/mp4"],
+  ["webm", "video/webm"],
+  ["mov", "video/quicktime"],
+  ["ogv", "video/ogg"],
+  ["mp3", "audio/mpeg"],
+  ["m4a", "audio/mp4"],
+  ["aac", "audio/aac"],
+  ["wav", "audio/wav"],
+  ["ogg", "audio/ogg"],
+  ["oga", "audio/ogg"],
+  ["opus", "audio/ogg"],
+  ["flac", "audio/flac"],
+]);
+const extensionOf = (name) =>
+  /\.([a-z0-9]{1,16})$/i.exec(name)?.[1].toLowerCase();
+
+export function previewMime(name) {
+  const extension = extensionOf(name);
+  return IMAGE_MIMES.get(extension) || PLAYABLE_MIMES.get(extension);
+}
+
+export function nonImageType(name) {
+  const extension = extensionOf(name);
   return {
-    // A fake image must never be served using an image MIME type.
     ext: extension && !IMAGE_MIMES.has(extension) ? extension : "bin",
-    type: "application/octet-stream",
+    type: PLAYABLE_MIMES.get(extension) || "application/octet-stream",
   };
 }

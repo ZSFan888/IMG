@@ -11,7 +11,8 @@ import {
 } from "./db.js";
 import { handleAdmin } from "./admin.js";
 import { createFileCounter } from "../shared/storage-stats.js";
-import { IMAGE_MIMES, downloadType } from "../shared/file-types.js";
+import { nonImageType, previewMime } from "../shared/file-types.js";
+import { downloadPage, fileResponseHeaders } from "../shared/file-response.js";
 import { checkStorage } from "../shared/storage-health.js";
 const MAX = 50 * 1024 * 1024;
 const NORMAL_MAX = 512 * 1024;
@@ -128,7 +129,7 @@ function fileType(bytes, name) {
     return { ext: "tif", type: "image/tiff" };
   if (starts(0, 0, 1, 0) && bytes.length >= 6)
     return { ext: "ico", type: "image/x-icon" };
-  return downloadType(name);
+  return nonImageType(name);
 }
 async function signingKey(c) {
   return crypto.subtle.importKey(
@@ -404,14 +405,22 @@ async function proxy(request, c, fetcher) {
     path = decodeURIComponent(url.pathname.slice(6));
   if (!PATH.test(path)) return json({ error: "图片不存在" }, 404);
   if (!c.token || !c.repo) return json({ error: "存储未配置" }, 503);
+  const mime = previewMime(path);
+  const download = url.searchParams.get("download") === "1";
+  const showPage = !mime && !download;
+  const range = showPage ? "bytes=0-0" : request.headers.get("Range");
+  const headers = {
+    Authorization: "Bearer " + c.token,
+    "Accept-Encoding": "identity",
+    ...(range ? { Range: range } : {}),
+  };
   let target =
-      repoUrl(c) + "/resolve/" + encodeURIComponent(c.revision) + "/" + path,
-    headers = { Authorization: "Bearer " + c.token };
+    repoUrl(c) + "/resolve/" + encodeURIComponent(c.revision) + "/" + path;
   // Never forward HF credentials across an origin-changing redirect.
   for (let i = 0; i < 6; i++) {
     const response = await fetcher(target, {
-      method: request.method,
-      headers,
+      method: showPage ? "GET" : request.method,
+      headers: { ...headers },
       redirect: "manual",
       signal: AbortSignal.timeout(25000),
     });
@@ -420,29 +429,31 @@ async function proxy(request, c, fetcher) {
       await response.body?.cancel();
       if (!location) fail(502, "图片重定向无效");
       const next = httpsUrl(new URL(location, target).href);
-      if (new URL(next).origin !== "https://huggingface.co") headers = {};
+      if (new URL(next).origin !== "https://huggingface.co")
+        delete headers.Authorization;
       target = next;
       continue;
     }
-    if (!response.ok) {
+    if (!response.ok && (response.status !== 416 || showPage)) {
       await response.body?.cancel();
       return json(
         { error: response.status === 404 ? "图片不存在" : "存储读取失败" },
         response.status === 404 ? 404 : 502,
       );
     }
-    const type = IMAGE_MIMES.get(path.split(".").pop());
-    return new Response(response.body, {
-      status: 200,
-      headers: {
-        "Content-Type": type || "application/octet-stream",
-        ...(!type ? { "Content-Disposition": "attachment" } : {}),
-        "Cache-Control": c.private
-          ? "private, no-store"
-          : "public, max-age=3600",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'none'; sandbox",
-      },
+    if (showPage) {
+      await response.body?.cancel();
+      return downloadPage(path, request.method);
+    }
+    const bodyless = request.method === "HEAD" || response.status === 416;
+    if (bodyless) await response.body?.cancel();
+    return new Response(bodyless ? null : response.body, {
+      status: response.status,
+      headers: fileResponseHeaders(response, {
+        mime,
+        download,
+        privateStorage: c.private,
+      }),
     });
   }
   fail(502, "图片重定向次数过多");

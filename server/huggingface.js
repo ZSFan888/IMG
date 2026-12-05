@@ -55,7 +55,7 @@ export function createHuggingFaceStorage(
           fetchImpl(input, { ...init, signal: init.signal ?? signal }),
       });
     },
-    async read(path, { signal } = {}) {
+    async read(path, { method = "GET", range, signal } = {}) {
       const encoded = path.split("/").map(encodeURIComponent).join("/");
       // Only this fixed dataset origin is reachable; never accept a caller URL.
       const url =
@@ -66,7 +66,12 @@ export function createHuggingFaceStorage(
         "/" +
         encoded;
       return fetchImpl(url, {
-        headers: { Authorization: "Bearer " + config.token },
+        method,
+        headers: {
+          Authorization: "Bearer " + config.token,
+          "Accept-Encoding": "identity",
+          ...(range ? { Range: range } : {}),
+        },
         signal,
         redirect: "follow",
       });

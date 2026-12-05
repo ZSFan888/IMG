@@ -180,7 +180,7 @@ test("uploads verified raster bytes and returns relative proxy URL", async (t) =
   assert.deepEqual(await readdir(f.tempDir), []);
 });
 
-test("uploads documents and active content as downloads; fake images use .bin", async (t) => {
+test("documents and active content open download pages; fake images use .bin", async (t) => {
   const f = await fixture();
   t.after(f.close);
   for (const [filename, bytes] of [
@@ -193,7 +193,15 @@ test("uploads documents and active content as downloads; fake images use .bin", 
     assert.equal(response.status, 201);
     assert.equal(response.body.type, "application/octet-stream");
     if (filename === "fake.png") assert.match(response.body.path, /\.bin$/);
-    const downloaded = await call(f, response.body.url);
+    const page = await call(f, response.body.url);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get("content-type"), /^text\/html/);
+    assert.equal(page.headers.get("content-disposition"), null);
+    assert.ok(
+      page.body.toString().includes(`href="${response.body.url}?download=1"`),
+    );
+    assert.doesNotMatch(page.body.toString(), /<script>/);
+    const downloaded = await call(f, response.body.url + "?download=1");
     assert.equal(downloaded.status, 200);
     assert.equal(
       downloaded.headers.get("content-type"),

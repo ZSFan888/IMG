@@ -92,6 +92,9 @@ test.describe("IMG image hosting UI", () => {
     await expect(
       row.getByRole("button", { name: "预览 notes.txt" }),
     ).toHaveCount(0);
+    await expect(
+      row.getByRole("link", { name: "打开下载页 notes.txt" }),
+    ).toHaveAttribute("href", "/file/2025/01/02/upload-001.txt");
     await expect(row.locator(".link-value").nth(1)).toHaveText(
       "[notes.txt](http://127.0.0.1:4173/file/2025/01/02/upload-001.txt)",
     );
